@@ -6,6 +6,7 @@ import json
 import threading
 from datetime import datetime, timedelta, timezone
 
+import click
 import httpx
 import pytest
 from click.testing import CliRunner
@@ -394,3 +395,28 @@ def test_cli_watch_exit_code_stops_the_service(monkeypatch):
 
     monkeypatch.setattr("openjarvis.home.client.get_tool_credential", lambda *a: None)
     assert CliRunner().invoke(home, ["watch"]).exit_code == 78
+
+
+def test_cli_chat_can_read_and_control_the_building(monkeypatch):
+    from openjarvis.cli import chat_cmd, home_cmd
+
+    seen = {}
+
+    @click.command()
+    @click.option("--agent", "agent_name")
+    @click.option("--tools")
+    @click.option("--model", "model_name")
+    @click.option("--voice", "voice_mode", is_flag=True)
+    @click.option("--skip", "skip_runtime_panel", is_flag=True)
+    def fake(**kwargs):
+        seen.update(kwargs)
+        raise SystemExit(1)
+
+    monkeypatch.setattr(chat_cmd, "chat", fake)
+    assert CliRunner().invoke(home_cmd.home, ["chat", "--voice"]).exit_code == 1
+    assert seen["agent_name"] == "orchestrator"
+    assert seen["tools"] == "home_status,home_control"
+    assert seen["voice_mode"] is True
+    # From the icon, the window stays until a key is pressed.
+    result = CliRunner().invoke(home_cmd.home, ["chat", "--own-window"])
+    assert result.exit_code == 0

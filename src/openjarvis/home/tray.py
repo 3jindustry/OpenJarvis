@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import subprocess
@@ -44,6 +45,8 @@ _TEXT = {
         "waiting": "Jarvis is trying to reach Home Assistant",
         "stopped": "Jarvis has stopped watching",
         "why": "Check the access token and the settings, then choose Restart.",
+        "write": "Write to Jarvis",
+        "speak": "Speak with Jarvis",
         "report": "Status now",
         "failed": "Home Assistant did not answer.",
         "open": "Open Home Assistant",
@@ -55,6 +58,8 @@ _TEXT = {
         "waiting": "Jarvis essaie de joindre Home Assistant",
         "stopped": "Jarvis ne surveille plus",
         "why": "Vérifie la clé d'accès et les réglages, puis choisis Redémarrer.",
+        "write": "Écrire à Jarvis",
+        "speak": "Parler à Jarvis",
         "report": "Compte rendu maintenant",
         "failed": "Home Assistant n'a pas répondu.",
         "open": "Ouvrir Home Assistant",
@@ -138,6 +143,21 @@ def _make_monitor(client: HomeAssistantClient) -> HomeMonitor:
     return HomeMonitor(client, settings, get_config_dir() / "home_monitor.json")
 
 
+def _voice_installed() -> bool:
+    return all(importlib.util.find_spec(m) for m in ("faster_whisper", "kokoro"))
+
+
+def open_chat(*options: str) -> None:
+    """Open the chat in a window of its own."""
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    command = _command("python.exe", "openjarvis.cli")
+    subprocess.Popen(
+        [*command, "home", "chat", "--own-window", *options],
+        cwd=get_config_dir(),
+        creationflags=flags,
+    )
+
+
 def run() -> None:
     """Show the icon and watch until the user quits."""
     import pystray
@@ -198,6 +218,12 @@ def run() -> None:
             item(lambda _: words[watcher.state], None, enabled=False),
             pystray.Menu.SEPARATOR,
             item(words["report"], lambda icon, _: report(icon), default=True),
+            item(words["write"], lambda _icon, _item: open_chat()),
+            item(
+                words["speak"],
+                lambda _icon, _item: open_chat("--voice"),
+                visible=lambda _: _voice_installed(),
+            ),
             item(words["open"], lambda _icon, _item: open_home_assistant()),
             item(
                 words["restart"],
@@ -209,10 +235,12 @@ def run() -> None:
     ).run(setup=setup)
 
 
-def _command() -> list[str]:
+def _command(
+    program: str = "pythonw.exe", module: str = "openjarvis.home.tray"
+) -> list[str]:
     # pythonw has no console window. -P keeps the working folder off the import path.
-    python = Path(sys.executable).with_name("pythonw.exe")
-    return [str(python), "-P", "-m", "openjarvis.home.tray"]
+    python = Path(sys.executable).with_name(program)
+    return [str(python), "-P", "-m", module]
 
 
 def launch() -> None:

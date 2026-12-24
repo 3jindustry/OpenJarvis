@@ -115,3 +115,13 @@ def test_quit_leaves_nothing_that_keeps_the_process_alive(monkeypatch):
     assert icons[0].visible is True
     assert all(t.daemon for t in set(threading.enumerate()) - before)
     hold.set()
+
+
+def test_chat_opens_in_its_own_window(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tray.subprocess, "Popen", lambda a, **k: calls.append(a))
+    tray.open_chat("--voice")
+    assert calls[0][1:] == [
+        *("-P", "-m", "openjarvis.cli"),
+        *("home", "chat", "--own-window", "--voice"),
+    ]

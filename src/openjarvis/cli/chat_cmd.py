@@ -287,7 +287,7 @@ def chat(
                             end="",
                         )
                         ans = input().strip().lower()
-                        return ans in ("y", "yes")
+                        return ans in ("y", "yes", "o", "oui")
 
                     kwargs["interactive"] = True
                     kwargs["confirm_callback"] = _confirm

@@ -89,6 +89,19 @@ from one computer only: two of them send every alert twice.
 
 ## Ask and control
 
+`jarvis home chat` opens a conversation that can read and control the building. Add
+`--voice` to speak and hear the answers, after installing the `speech` and `voice`
+extras. The Windows icon has both in its menu. For French, in `config.toml`:
+
+```toml
+[speech]
+language = "fr"
+model = "small"
+device = "cpu"          # leaves the graphics card to the language model
+compute_type = "int8"
+voice_id = "ff_siwis"
+```
+
 `jarvis home suggest` asks your configured model for improvements. Agents can use
 `home_status` to read, and `home_control` to change a light, switch, fan or
 thermostat. `home_control` always needs your confirmation.
