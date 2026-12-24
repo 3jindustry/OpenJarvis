@@ -256,8 +256,8 @@ GPU; the formulas below determine the exact result.
 
 | System RAM (no reported VRAM) | GPU VRAM (one GPU) | Recommended model | Download estimate |
 |-------------------------------|--------------------|-------------------|-------------------|
-| 5–14 GB | 1–8 GB | `qwen3.5:2b` | ~1.1 GB |
-| 15–24 GB | 9–17 GB | `qwen3.5:4b` | ~2.2 GB |
+| 5–11 GB | 1–6 GB | `qwen3.5:2b` | ~1.1 GB |
+| 12–24 GB | 7–17 GB | `qwen3.5:4b` | ~2.2 GB |
 | 25–44 GB | 18–35 GB | `qwen3.5:9b` | ~5.0 GB |
 | 45 GB or more | 36 GB or more | `qwen3.5:27b` | ~14.9 GB |
 
@@ -279,7 +279,7 @@ tier it fits:
 
 | Usable memory | Model |
 |---------------|-------|
-| Up to 8 GB | `qwen3.5:2b` |
+| Up to 6 GB | `qwen3.5:2b` |
 | Up to 16 GB | `qwen3.5:4b` |
 | Up to 32 GB | `qwen3.5:9b` |
 | More than 32 GB | `qwen3.5:27b` |

@@ -21,6 +21,7 @@ _BUILTIN_TOOL_MODULES = (
     "web_search",
     "weather",
     "fx_macro",
+    "home_assistant",
     "code_interpreter",
     "code_interpreter_docker",
     "repl",

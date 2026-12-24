@@ -115,6 +115,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.feedback_cmd import feedback_group
     from openjarvis.cli.gateway_cmd import gateway
     from openjarvis.cli.gui_cmd import gui
+    from openjarvis.cli.home_cmd import home
     from openjarvis.cli.host_cmd import host
     from openjarvis.cli.init_cmd import init
     from openjarvis.cli.memory_cmd import memory
@@ -159,6 +160,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(add, "add")
     cli.add_command(operators, "operators")
     cli.add_command(eval_group, "eval")
+    cli.add_command(home, "home")
     cli.add_command(host, "host")
     cli.add_command(quickstart, "quickstart")
     cli.add_command(optimize_group, "optimize")

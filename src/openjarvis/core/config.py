@@ -298,8 +298,10 @@ def _available_memory_gb(hw: HardwareInfo) -> float:
 # Explicit tier table: (max_ram_gb, model_id).
 # Walked in order — first tier where available_gb <= max_ram is chosen.
 # Uses dense Qwen3.5 models at increasing parameter sizes.
+# The 2B/4B cut sits below an 8 GB card (7.2 GB usable): the 4B build is a 3.4 GB
+# download, so it fits there with room left for the context window.
 _MODEL_TIERS = [
-    (8, "qwen3.5:2b"),
+    (6, "qwen3.5:2b"),
     (16, "qwen3.5:4b"),
     (32, "qwen3.5:9b"),
     (64, "qwen3.5:27b"),
@@ -1118,6 +1120,34 @@ class WeatherToolConfig:
 
 
 @dataclass(slots=True)
+class HomeArrivalConfig:
+    """A detection sensor that means someone is arriving."""
+
+    sensor: str = ""  # binary_sensor.* that turns on
+    label: str = ""  # shown in the alert; sensors sharing it share a cooldown
+    camera: str = ""  # optional camera.* shown with the alert
+
+
+@dataclass(slots=True)
+class HomeAssistantConfig:
+    """Home Assistant monitoring (address and token stay in credentials.toml)."""
+
+    language: str = "en"  # en | fr
+    notify_service: str = ""  # e.g. "mobile_app_phone"
+    daily_report_time: str = ""  # "08:00" local time; empty disables
+    offline_minutes: int = 15
+    battery_percent: float = 20.0
+    min_temperature: float = 10.0
+    arrival_cooldown_minutes: float = 5.0
+    arrivals: List[HomeArrivalConfig] = field(default_factory=list)
+    watch: List[str] = field(default_factory=list)  # extra entities, globs allowed
+    ignore: List[str] = field(default_factory=list)  # never report these
+    # Limits for temperatures an agent may request.
+    min_setpoint: float = 15.0
+    max_setpoint: float = 24.0
+
+
+@dataclass(slots=True)
 class ToolsConfig:
     """Tools primitive settings — wraps storage and MCP configuration."""
 
@@ -1125,6 +1155,7 @@ class ToolsConfig:
     mcp: MCPConfig = field(default_factory=MCPConfig)
     browser: BrowserConfig = field(default_factory=BrowserConfig)
     weather: WeatherToolConfig = field(default_factory=WeatherToolConfig)
+    home_assistant: HomeAssistantConfig = field(default_factory=HomeAssistantConfig)
     enabled: str = ""  # comma-separated default tools
 
 

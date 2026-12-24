@@ -1,10 +1,11 @@
-"""REST endpoints for the proactive-agent approval queue."""
+"""REST endpoints for proactive-agent approvals and tool confirmations."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any, Dict, Optional
 
+from openjarvis.server.tool_confirmation import get_confirmation_queue
 from openjarvis.tools.approval_store import (
     STATUS_APPROVED,
     STATUS_DENIED,
@@ -50,12 +51,17 @@ def _serialize(action: PendingAction) -> Dict[str, Any]:
 async def list_pending_approvals() -> Dict[str, Any]:
     store = _get_store()
     store.expire_stale()
-    actions = store.list_pending()
-    return {"actions": [_serialize(a) for a in actions], "count": len(actions)}
+    # Tool confirmations first: an agent is blocked until they are answered.
+    actions = get_confirmation_queue().list_pending()
+    actions += [_serialize(a) for a in store.list_pending()]
+    return {"actions": actions, "count": len(actions)}
 
 
 @router.post("/v1/approvals/{action_id}/approve")
 async def approve_action(action_id: str) -> Dict[str, Any]:
+    if get_confirmation_queue().decide(action_id, approved=True):
+        logger.info("Tool confirmation %s approved via UI", action_id)
+        return {"status": "approved", "id": action_id}
     store = _get_store()
     action = store.get_action(action_id)
     if action is None:
@@ -67,6 +73,9 @@ async def approve_action(action_id: str) -> Dict[str, Any]:
 
 @router.post("/v1/approvals/{action_id}/deny")
 async def deny_action(action_id: str) -> Dict[str, Any]:
+    if get_confirmation_queue().decide(action_id, approved=False):
+        logger.info("Tool confirmation %s denied via UI", action_id)
+        return {"status": "denied", "id": action_id}
     store = _get_store()
     action = store.get_action(action_id)
     if action is None:

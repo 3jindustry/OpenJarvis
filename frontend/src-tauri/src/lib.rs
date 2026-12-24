@@ -62,10 +62,12 @@ fn total_ram_gb() -> f64 {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         use std::process::Command;
         // wmic returns TotalVisibleMemorySize in KB
         if let Ok(output) = Command::new("wmic")
             .args(["OS", "get", "TotalVisibleMemorySize", "/value"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             if let Ok(s) = String::from_utf8(output.stdout) {
@@ -251,8 +253,10 @@ fn resolve_bin(name: &str) -> String {
     // On Windows this uses `where.exe`, on Unix `which`.
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         if let Ok(output) = std::process::Command::new("where")
             .arg(format!("{name}.exe"))
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             if output.status.success() {
@@ -402,8 +406,32 @@ struct ChildHandle {
 
 impl ChildHandle {
     async fn kill(&mut self) {
+        // `uv run jarvis serve` is uv plus a Python child. Windows does not end
+        // descendants with their parent, so killing uv alone would leave the
+        // server running and holding its port for the next launch.
+        #[cfg(target_os = "windows")]
+        if let Some(pid) = self.child.id() {
+            let mut cmd = tokio::process::Command::new("taskkill");
+            cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            hide_console_window(&mut cmd);
+            let _ = cmd.status().await;
+        }
         let _ = self.child.kill().await;
     }
+}
+
+/// `CREATE_NO_WINDOW`: run a console program without opening a terminal window.
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Keep helper processes (uv, git, ollama) from flashing or leaving a console
+/// window open on Windows. No-op elsewhere.
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
+fn hide_console_window(cmd: &mut tokio::process::Command) {
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
 }
 
 /// Spawn a subprocess whose lifetime cannot escape the async operation that
@@ -415,6 +443,7 @@ impl ChildHandle {
 /// `kill_on_drop(true)` before `output()`).
 fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
     cmd.kill_on_drop(true);
+    hide_console_window(cmd);
     cmd.spawn()
 }
 
@@ -1004,6 +1033,7 @@ async fn verify_openjarvis_rust_extension(
     prepare_backend_python(&mut cmd);
     add_cargo_bin_to_path(&mut cmd);
     cmd.kill_on_drop(true);
+    hide_console_window(&mut cmd);
 
     match cmd.output().await {
         Ok(out) if out.status.success() => Ok(()),
@@ -1555,6 +1585,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     prepare_backend_python(&mut sync_cmd);
     add_cargo_bin_to_path(&mut sync_cmd);
     sync_cmd.kill_on_drop(true);
+    hide_console_window(&mut sync_cmd);
     let sync_output = sync_cmd.output().await;
     match sync_output {
         Ok(out) if !out.status.success() => {
@@ -1984,6 +2015,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
     cmd.args(&cmd_args);
+    hide_console_window(&mut cmd);
     // Run from the project root so `uv run jarvis` resolves the OpenJarvis
     // project regardless of the app's launch cwd. In a packaged install the
     // cwd isn't the checkout, so without this `jarvis` isn't found and the

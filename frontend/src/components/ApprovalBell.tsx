@@ -27,9 +27,20 @@ export function ApprovalBell() {
   const [processing, setProcessing] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const announced = useRef(new Set<string>());
+
   const load = useCallback(async () => {
     try {
-      setApprovals(await fetchPendingApprovals());
+      const pending = await fetchPendingApprovals();
+      setApprovals(pending);
+      // An agent is stopped until these are answered, so show them right away.
+      const waiting = pending.filter(
+        a => a.action_type === 'tool_confirmation' && !announced.current.has(a.id),
+      );
+      if (waiting.length > 0) {
+        waiting.forEach(a => announced.current.add(a.id));
+        setOpen(true);
+      }
     } catch {
       // backend may not be running yet
     }
@@ -37,7 +48,7 @@ export function ApprovalBell() {
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 10000);
+    const id = setInterval(load, 3000);
     return () => clearInterval(id);
   }, [load]);
 
