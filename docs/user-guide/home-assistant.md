@@ -11,6 +11,10 @@ jarvis home setup       # asks for the address and a long-lived access token
 jarvis home status      # what needs attention now
 ```
 
+If pasting the token does not work, copy it in Home Assistant and run
+`jarvis home setup --clipboard` (Windows and macOS). Jarvis reads the token from the
+clipboard, checks it, and then empties the clipboard.
+
 The address and token are stored in `~/.openjarvis/credentials.toml`. A token has
 the same rights as the Home Assistant user who created it, so prefer a dedicated
 user.

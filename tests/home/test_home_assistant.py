@@ -333,11 +333,56 @@ def test_cli_setup_checks_before_saving(monkeypatch):
 
     monkeypatch.setattr(HomeAssistantClient, "states", refuse)
     args = ["setup", "--url", "http://ha.test:8123"]
-    result = CliRunner().invoke(home, args, input="bad-token\n")
+    result = CliRunner().invoke(home, args, input="bad.to.ken\n")
     assert result.exit_code == 1
-    assert "bad-token" not in result.output
+    assert "bad.to.ken" not in result.output
     assert saved == []
 
     monkeypatch.setattr(HomeAssistantClient, "states", lambda self: [{}])
-    assert CliRunner().invoke(home, args, input="good\n").exit_code == 0
+    assert CliRunner().invoke(home, args, input="go.o.d\n").exit_code == 0
     assert [s[1] for s in saved] == ["HOME_ASSISTANT_URL", "HOME_ASSISTANT_TOKEN"]
+
+
+def test_cli_setup_from_clipboard(monkeypatch):
+    from openjarvis.cli import home_cmd
+
+    saved, cleared = [], []
+    content = "a shopping list"
+
+    def clipboard(*, clear=False):
+        if clear:
+            cleared.append(True)
+        return content
+
+    monkeypatch.setattr(home_cmd, "_clipboard", clipboard)
+    monkeypatch.setattr(
+        "openjarvis.core.credentials.save_credential", lambda *a: saved.append(a)
+    )
+    monkeypatch.setattr(HomeAssistantClient, "states", lambda self: [{}])
+    args = ["setup", "--url", "http://ha.test:8123", "--clipboard"]
+
+    result = CliRunner().invoke(home_cmd.home, args)
+    assert result.exit_code == 1
+    assert content not in result.output
+    assert saved == [] and cleared == []
+
+    content = "head.pay-load.sig_nature\r\n"
+    result = CliRunner().invoke(home_cmd.home, args)
+    assert result.exit_code == 0
+    assert content.strip() not in result.output
+    assert saved[1][2] == content.strip()
+    assert cleared == [True]
+
+
+def test_cli_setup_rejects_control_character_from_ctrl_v(monkeypatch):
+    from openjarvis.cli.home_cmd import home
+
+    saved = []
+    monkeypatch.setattr(
+        "openjarvis.core.credentials.save_credential", lambda *a: saved.append(a)
+    )
+    args = ["setup", "--url", "http://ha.test:8123"]
+    result = CliRunner().invoke(home, args, input="\x16\n")
+    assert result.exit_code == 1
+    assert "--clipboard" in result.output
+    assert saved == []

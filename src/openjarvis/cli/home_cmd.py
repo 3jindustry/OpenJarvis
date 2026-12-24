@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
+import subprocess
+import sys
 
 import click
 
@@ -25,6 +28,29 @@ STATUS
 """
 
 
+# Home Assistant long-lived tokens are JSON Web Tokens: three base64url parts.
+_TOKEN_SHAPE = re.compile(r"[\w-]+\.[\w-]+\.[\w-]+", re.ASCII)
+
+
+def _clipboard(*, clear: bool = False) -> str:
+    """Read the clipboard, or empty it. The content is never put in arguments."""
+    if sys.platform == "win32":
+        script = "Set-Clipboard -Value $null" if clear else "Get-Clipboard -Raw"
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+    elif sys.platform == "darwin":
+        command = ["pbcopy" if clear else "pbpaste"]
+    else:
+        raise click.ClickException("--clipboard works on Windows and macOS only.")
+    try:
+        result = subprocess.run(
+            command, input="", capture_output=True, text=True, timeout=30, check=True
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # "from None": the original error can carry the clipboard's content.
+        raise click.ClickException("The clipboard could not be used.") from None
+    return result.stdout
+
+
 def _settings():
     from openjarvis.core.config import load_config
 
@@ -38,15 +64,29 @@ def home() -> None:
 
 @home.command()
 @click.option("--url", prompt="Home Assistant address (http://...:8123)")
-def setup(url: str) -> None:
+@click.option(
+    "--clipboard",
+    is_flag=True,
+    help="Take the access token from the clipboard, then empty the clipboard.",
+)
+def setup(url: str, clipboard: bool) -> None:
     """Save the address and access token, after checking that they work."""
     from openjarvis.core.credentials import save_credential
 
-    click.echo(
-        "In Home Assistant, open your profile, Security tab, and create a "
-        "long-lived access token."
-    )
-    token = click.prompt("Access token", hide_input=True)
+    if clipboard:
+        token = _clipboard().strip()
+    else:
+        click.echo(
+            "In Home Assistant, open your profile, Security tab, and create a "
+            "long-lived access token. Nothing shows while you paste it here."
+        )
+        token = click.prompt("Access token", hide_input=True).strip()
+    if not _TOKEN_SHAPE.fullmatch(token):
+        # Ctrl+V in some Windows consoles types a control character instead.
+        raise click.ClickException(
+            "This is not a Home Assistant access token. Copy the whole token, then "
+            "run: jarvis home setup --clipboard"
+        )
     try:
         with HomeAssistantClient(url, token) as client:
             count = len(client.states())
@@ -55,6 +95,11 @@ def setup(url: str) -> None:
     save_credential(CREDENTIAL_TOOL, URL_KEY, url)
     save_credential(CREDENTIAL_TOOL, TOKEN_KEY, token)
     click.echo(f"Connected: {count} entities found.")
+    if clipboard:
+        try:
+            _clipboard(clear=True)
+        except click.ClickException:
+            click.echo("Copy something else now: the token is still in the clipboard.")
 
 
 @home.command()
