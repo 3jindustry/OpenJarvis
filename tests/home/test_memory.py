@@ -155,3 +155,15 @@ def test_a_damaged_file_is_set_aside(tmp_path):
     path.write_text("{", encoding="utf-8")
     assert Memory(path, 90).people() == []
     assert path.with_suffix(".damaged").exists()
+
+
+def test_it_is_someone_without_being_asked(talk):
+    make, _, _, _ = talk
+    jarvis = make()
+    assert jarvis.ask("C'est Noël") != jarvis._say["new"].format(name="Noël")
+    jarvis = make()
+    assert jarvis.ask("C'est Daniel").startswith("Enchantée, Daniel")
+    jarvis.ask("C'est Québec")
+    assert jarvis._speaker == "Daniel"  # not a new person in mid-conversation
+    jarvis.ask("Je te présente Marie")
+    assert jarvis.ask("C'est Daniel").startswith("Contente de t'entendre, Daniel")

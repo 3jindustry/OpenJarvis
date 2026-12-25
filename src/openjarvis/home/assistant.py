@@ -511,6 +511,14 @@ class Assistant:
         now = self._clock()
         self._set_scene(now)
         introduced = introduction(text, expected=self._expects_name)
+        if not introduced and re.match(r"(?:moi |bonjour,? )?c['’]est ", _plain(text)):
+            # "C'est Marie", said without being asked. "C'est Noël" is not a person.
+            bare = introduction(text, expected=True)
+            known_name = bare and self._memory.knows(bare[0])
+            if bare and (
+                known_name or not self._speaker and "noel" not in _plain(text)
+            ):
+                introduced = bare
         self._expects_name = False
         if introduced:
             known = self._set_speaker(introduced[0], now)

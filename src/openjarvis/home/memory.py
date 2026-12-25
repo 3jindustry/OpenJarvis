@@ -152,6 +152,10 @@ class Memory:
     def people(self) -> List[str]:
         return list(self._load()["people"])
 
+    def knows(self, name: str) -> bool:
+        people = [_plain(known) for known in self.people()]
+        return bool(difflib.get_close_matches(_plain(name), people, 1, 0.85))
+
     def meet(self, name: str, now: datetime) -> Tuple[str, bool]:
         """Return the known spelling of *name*, and whether it was known."""
         data = self._load()
