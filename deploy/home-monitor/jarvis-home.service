@@ -1,0 +1,23 @@
+# Filled in by install.sh: @USER@ and @REPO@.
+[Unit]
+Description=Jarvis Home Assistant monitoring
+Wants=network-online.target
+After=network-online.target
+# Never give up: a long outage must not end the monitoring.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+ExecStart="@REPO@/.venv/bin/jarvis" home watch
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=30
+# 78: missing settings or refused token. Restarting cannot fix it.
+RestartPreventExitStatus=78
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -32,6 +32,11 @@ STATUS
 _TOKEN_SHAPE = re.compile(r"[\w-]+\.[\w-]+\.[\w-]+", re.ASCII)
 
 
+# EX_CONFIG. The service must not restart on it: trying a refused token again and
+# again can make Home Assistant ban this computer's address.
+_EXIT_NEEDS_SETUP = 78
+
+
 def _clipboard(*, clear: bool = False) -> str:
     """Read the clipboard, or empty it. The content is never put in arguments."""
     if sys.platform == "win32":
@@ -134,22 +139,52 @@ def test_alert() -> None:
 def watch() -> None:
     """Watch without stopping: arrivals, problems, and the daily report."""
     from openjarvis.core.paths import get_config_dir
-    from openjarvis.home.monitor import HomeMonitor
+    from openjarvis.home.monitor import HomeMonitor, single_watcher
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     # httpx logs every request at INFO, which would bury the useful lines.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        with HomeAssistantClient.from_credentials() as client:
+        with (
+            single_watcher(get_config_dir()),
+            HomeAssistantClient.from_credentials() as client,
+        ):
             monitor = HomeMonitor(
                 client, _settings(), get_config_dir() / "home_monitor.json"
             )
             click.echo("Watching Home Assistant. Press Ctrl+C to stop.")
             monitor.run()
     except HomeAssistantError as exc:
-        raise click.ClickException(str(exc)) from exc
+        # A lost connection is retried inside run(), so only settings get here.
+        error = click.ClickException(str(exc))
+        error.exit_code = _EXIT_NEEDS_SETUP
+        raise error from exc
     except KeyboardInterrupt:
         click.echo("Stopped.")
+
+
+@home.command()
+@click.option("--install", is_flag=True, help="Also start with Windows.")
+def tray(install: bool) -> None:
+    """Watch from an icon near the clock, without a window (Windows)."""
+    if sys.platform != "win32":
+        raise click.ClickException(
+            "The icon is for Windows. On Linux, use deploy/home-monitor/install.sh."
+        )
+    try:
+        from openjarvis.home.tray import create_shortcuts, launch
+    except ImportError as exc:
+        raise click.ClickException(
+            "Install the icon first: uv sync --inexact --extra home-tray"
+        ) from exc
+    if install:
+        try:
+            create_shortcuts()
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise click.ClickException("The shortcuts could not be created.") from exc
+        click.echo("Jarvis will start with Windows. A shortcut is on the desktop.")
+    launch()
+    click.echo("The Jarvis icon is near the clock.")
 
 
 @home.command()

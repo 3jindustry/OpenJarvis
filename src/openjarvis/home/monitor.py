@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from filelock import FileLock, Timeout
+
 from openjarvis.home.client import (
     HomeAssistantAuthError,
     HomeAssistantClient,
@@ -47,6 +49,17 @@ _TEXT = {
 }
 
 
+def single_watcher(directory: Path) -> FileLock:
+    """Return a held lock, so that this user's alerts are never sent twice."""
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(directory / "home_monitor.lock")
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        raise HomeAssistantError("Jarvis is already watching here.") from None
+    return lock
+
+
 class HomeMonitor:
     """Turn Home Assistant events into a small number of useful notifications."""
 
@@ -76,6 +89,7 @@ class HomeMonitor:
         self._known: Dict[str, str] = saved.get("known", {})
         self._last_report: str = saved.get("last_report", "")
         self._lost_since: Optional[datetime] = None
+        self.connected = False
 
     # -- Persistence ---------------------------------------------------------
 
@@ -207,6 +221,7 @@ class HomeMonitor:
                 snapshot: List[Dict[str, Any]] = self._client.states()
                 self._states = {s["entity_id"]: s for s in snapshot}
                 loaded = True
+                self.connected = True
             if change is not None:
                 self.handle_change(change)
             if time.monotonic() >= next_check:
@@ -226,6 +241,8 @@ class HomeMonitor:
                 raise
             except HomeAssistantError as exc:
                 logger.warning("%s Retrying.", exc)
+            finally:
+                self.connected = False
             if self._lost_since is None:
                 self._lost_since = self._now()
             if time.monotonic() - started > _MAX_BACKOFF_SECONDS:
@@ -234,4 +251,4 @@ class HomeMonitor:
             backoff = min(backoff * 2, _MAX_BACKOFF_SECONDS)
 
 
-__all__ = ["HomeMonitor"]
+__all__ = ["HomeMonitor", "single_watcher"]

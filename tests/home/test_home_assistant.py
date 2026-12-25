@@ -386,3 +386,11 @@ def test_cli_setup_rejects_control_character_from_ctrl_v(monkeypatch):
     assert result.exit_code == 1
     assert "--clipboard" in result.output
     assert saved == []
+
+
+def test_cli_watch_exit_code_stops_the_service(monkeypatch):
+    """The systemd unit must not retry a missing or refused token."""
+    from openjarvis.cli.home_cmd import home
+
+    monkeypatch.setattr("openjarvis.home.client.get_tool_credential", lambda *a: None)
+    assert CliRunner().invoke(home, ["watch"]).exit_code == 78

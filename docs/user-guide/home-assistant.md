@@ -51,6 +51,42 @@ about the outage when it returns.
 
 This does not replace certified smoke, CO or intrusion alarms.
 
+## Run behind an icon on Windows
+
+```powershell
+uv sync --inexact --extra home-tray
+uv run jarvis home tray --install
+```
+
+The icon near the clock replaces the window of `jarvis home watch`, and starts with
+Windows: blue while watching, orange while Home Assistant cannot be reached, red when
+the token or settings need attention. Right-click it for the status or to quit. Its
+log is `~/.openjarvis/home_monitor.log`. Windows may hide new icons behind the `^`
+arrow; drag Jarvis out to keep it visible.
+
+## Run all the time on a small Linux computer
+
+A mini PC without a screen is enough: watching needs no language model and no GPU.
+On Ubuntu Server, signed in over SSH with your own user:
+
+```bash
+git clone <your OpenJarvis repository> ~/jarvis
+~/jarvis/deploy/home-monitor/install.sh --config ~/config.toml --timezone America/Toronto
+```
+
+The installer asks for the access token, sends one test notification, then installs
+the `jarvis-home` service. It starts with the computer and restarts after a crash.
+Run the installer again after `git pull` to update; it keeps the token and settings.
+
+```bash
+systemctl status jarvis-home       # is it running?
+journalctl -u jarvis-home -f       # what is it doing?
+sudo systemctl disable --now jarvis-home
+```
+
+In the BIOS, turn on the option that starts the computer when power returns. Watch
+from one computer only: two of them send every alert twice.
+
 ## Ask and control
 
 `jarvis home suggest` asks your configured model for improvements. Agents can use

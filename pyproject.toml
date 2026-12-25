@@ -87,6 +87,8 @@ tools-search = [
     "tavily-python>=0.3",
     "ddgs>=9.11.4",
 ]
+# Icon near the clock for "jarvis home tray".
+home-tray = ["pystray>=0.19.5", "pillow>=12.1.1"]
 memory-faiss = [
     "setuptools>=84.1.0",
     "faiss-cpu>=1.7",
