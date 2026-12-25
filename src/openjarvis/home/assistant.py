@@ -315,7 +315,7 @@ class Assistant:
     def _ask_local(self, history: List[Message], text: str) -> str:
         from openjarvis.agents._stubs import AgentContext
 
-        self.prepare()
+        self._set_up()
 
         def run(question: str) -> Any:
             context = AgentContext()
@@ -343,7 +343,7 @@ class Assistant:
 
     def _describe(self, picture: bytes, question: str) -> str:
         """Say what a camera shows, with the model on this computer only."""
-        self.prepare()
+        self._set_up()
         if self._engine is None:
             return self._say["no_eyes"]
         prompt = self._say["look"].format(question=question)
@@ -354,10 +354,16 @@ class Assistant:
         )
         return str(result.get("content", "")).strip() or self._say["no_eyes"]
 
-    def prepare(self) -> None:
-        """Do the slow, one-time setup before the first question."""
+    def _set_up(self) -> None:
         if self._agent is None:
             self._agent = self._local_agent()
+
+    def prepare(self) -> None:
+        """Do the slow setup before a question, and load the model on this computer."""
+        self._set_up()
+        if self._engine is not None:
+            hello = Message(role=Role.USER, content="Allo")
+            self._engine.generate([hello], model=self._model, max_tokens=1)
 
     def _context(self, text: str) -> str:
         """Who is talking and what they said before, for the model."""

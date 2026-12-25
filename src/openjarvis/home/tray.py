@@ -52,6 +52,7 @@ _TEXT = {
         "report": "Status now",
         "failed": "Home Assistant did not answer.",
         "open": "Open Home Assistant",
+        "test": "Test my voice…",
         "memory": "What Jarvis remembers…",
         "code": "Choose the code for changes…",
         "restart": "Restart",
@@ -72,6 +73,7 @@ _TEXT = {
         "report": "Compte rendu maintenant",
         "failed": "Home Assistant n'a pas répondu.",
         "open": "Ouvrir Home Assistant",
+        "test": "Tester ma voix…",
         "memory": "Ce que Jarvis retient…",
         "code": "Choisir le code pour les changements…",
         "restart": "Redémarrer",
@@ -137,6 +139,7 @@ class VoiceHelper:
         self._settings = settings
         self._process: Optional[subprocess.Popen] = None
         self._started = 0.0
+        self._testing = False
         self.state = "off"  # off | loading | on | error
         try:
             saved = json.loads(settings.read_text(encoding="utf-8"))
@@ -189,9 +192,31 @@ class VoiceHelper:
         if value or self.running:
             self.send("on" if value else "off")
 
+    def test(self) -> None:
+        """Open the voice test; Jarvis does not listen meanwhile."""
+
+        def work() -> None:
+            if self._testing:
+                return
+            self._testing = True
+            try:
+                if self.running:
+                    self._process.stdin.close()  # ends the voice process
+                    self._process.wait(10)
+                command = _command("openjarvis.home.voice_test")
+                subprocess.run(command, cwd=get_config_dir())
+            except (OSError, subprocess.TimeoutExpired):
+                logger.warning("The voice test could not open.")
+            finally:
+                self._testing = False
+            if self.always:
+                self.send("on")  # with the microphone that the test chose
+
+        threading.Thread(target=work, daemon=True).start()
+
     def keep_running(self) -> None:
         """Start listening again after a crash, but not in a tight loop."""
-        if self.always and not self.running:
+        if self.always and not self.running and not self._testing:
             if time.monotonic() - self._started > _RETRY_SECONDS or not self._started:
                 self.send("on")
 
@@ -276,6 +301,7 @@ def run() -> None:
                 lambda _icon, _item: voice.set_always(not voice.always),
                 visible=has_voice,
             ),
+            item(words["test"], lambda _icon, _item: voice.test(), visible=has_voice),
             item(words["report"], lambda icon, _: report(icon), default=not has_voice),
             item(words["open"], lambda _icon, _item: open_home_assistant()),
             item(

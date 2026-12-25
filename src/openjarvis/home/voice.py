@@ -18,12 +18,19 @@ from typing import Any, Callable, Optional
 
 from openjarvis.core.config import load_config
 from openjarvis.core.paths import get_config_dir
-from openjarvis.home.listening import Ear, Recognizer, after_wake_word, is_yes
+from openjarvis.home.listening import (
+    Ear,
+    Recognizer,
+    after_wake_word,
+    chosen_microphone,
+    is_yes,
+)
 
 logger = logging.getLogger("openjarvis.home.voice")
 
 _ANSWER_SECONDS = 7.0  # to start speaking after the chime
 _RETRY_SECONDS = 10.0
+_KEEP_READY_SECONDS = 240.0  # Ollama forgets a model after 5 minutes
 _MAX_TURNS = 12  # then "Jarvis" must be said again
 
 _TEXT = {
@@ -53,6 +60,17 @@ def spoken(text: str) -> str:
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"[*_`#>|]+", " ", text)
     return re.sub(r"\s+", " ", text.replace("°C", " degrés")).strip()
+
+
+def in_full_screen() -> bool:
+    """True while a full-screen game or film runs (Windows)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    state = ctypes.c_int()
+    ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
+    return state.value in (2, 3)  # busy, or full-screen Direct3D
 
 
 def _log_time(step: str, started: float) -> None:
@@ -86,9 +104,13 @@ class Mouth:
         from openjarvis.speech.voice_io import play_wav
 
         self._quiet.clear()
+        started: Optional[float] = time.monotonic()
         for sentence in re.split(r"(?<=[.!?…])\s+", spoken(text)):
             if sentence and not self._quiet.is_set():
                 audio = self._backend.synthesize(sentence, **self._voice).audio
+                if started is not None:
+                    _log_time("Preparing the voice", started)
+                    started = None
                 if audio and not self._quiet.is_set():
                     play_wav(audio)
 
@@ -121,6 +143,7 @@ class Voice:
         self._talk = False
         self._closing = False
         self._change = threading.Condition()
+        self._busy = threading.Lock()  # one use of the language model at a time
 
     # -- Commands, from any thread ------------------------------------------
 
@@ -138,13 +161,36 @@ class Voice:
         return self._talk or self._closing or not self._always
 
     def prepare(self) -> None:
-        """Get the language model's side ready, so the first answer is faster."""
+        """Load the language model, which is slow, before it is needed."""
+        if not self._busy.acquire(blocking=False):
+            return
         try:
-            self._assistant = self._make_assistant(self._confirm)
+            if self._assistant is None:
+                self._assistant = self._make_assistant(self._confirm)
+            started = time.monotonic()
             self._assistant.prepare()
+            if time.monotonic() - started > 1:
+                _log_time("Loading the language model", started)
         except Exception as exc:
             # Ollama may still be starting. The first question tries again.
             logger.info("Not ready to answer yet: %s", type(exc).__name__)
+        finally:
+            self._busy.release()
+
+    def keep_ready(self) -> None:
+        """Keep the language model loaded, except during a full-screen game."""
+        while not self._closing:
+            if self._always and not in_full_screen():
+                self.prepare()
+            with self._change:
+                self._change.wait_for(lambda: self._closing, _KEEP_READY_SECONDS)
+
+    def _called(self) -> None:
+        """Show at once that the name was heard, and load the model meanwhile."""
+        logger.info("Called by name.")
+        self._bubble.reset()
+        self._bubble.show("listening", self._words["listening"])
+        threading.Thread(target=self.prepare, daemon=True).start()
 
     # -- The loop -----------------------------------------------------------
 
@@ -180,16 +226,20 @@ class Voice:
             return
         self._ear.open()
         self._report("on")
-        samples = self._ear.next_utterance(self._interrupted)
+        samples = self._ear.wait_for_call(
+            self._recognizer.named, self._interrupted, self._called
+        )
         if samples is None:
             return
+        self._bubble.show("waiting", self._words["understanding"])
         started = time.monotonic()
-        question = self._recognizer.called(samples)
-        if question is not None:
-            _log_time("Understanding", started)
-        if question is not None and self._always:
+        question = self._recognizer.question(samples)
+        _log_time("Understanding", started)
+        if self._always:
             self.converse(question)
-            self._ear.flush()
+        else:
+            self._bubble.hide(0)
+        self._ear.flush()
 
     def _listen(self) -> str:
         self._mouth.chime()
@@ -201,7 +251,10 @@ class Voice:
         if samples is None:
             return ""
         self._bubble.show("waiting", self._words["understanding"])
-        return self._recognizer.text(samples)
+        started = time.monotonic()
+        text = self._recognizer.text(samples)
+        _log_time("Understanding", started)
+        return text
 
     def _confirm(self, question: str) -> bool:
         """Ask aloud; only a clear yes, or the button, allows the change."""
@@ -245,10 +298,11 @@ class Voice:
     def _answer(self, question: str) -> str:
         self._bubble.show("waiting", self._words["thinking"], question)
         try:
-            if self._assistant is None:
-                self._assistant = self._make_assistant(self._confirm)
             started = time.monotonic()
-            answer = self._assistant.ask(question)
+            with self._busy:
+                if self._assistant is None:
+                    self._assistant = self._make_assistant(self._confirm)
+                answer = self._assistant.ask(question)
             _log_time("Answering", started)
             return answer
         except Exception:
@@ -300,7 +354,7 @@ def main() -> None:
 
     recognizer, mouth = Recognizer(config.speech), Mouth(config.speech)
     voice = Voice(
-        ear=Microphone(),
+        ear=Microphone(config.speech.microphone or chosen_microphone()),
         recognizer=recognizer,
         mouth=mouth,
         make_assistant=Assistant,
@@ -326,7 +380,6 @@ def main() -> None:
         try:
             recognizer.load()
             mouth.load()
-            voice.prepare()
         except Exception:
             logger.exception("The voice could not be loaded.")
             report("error")
@@ -334,6 +387,7 @@ def main() -> None:
             bubble.hide(6)
             return
         ready.set()
+        threading.Thread(target=voice.keep_ready, daemon=True).start()
         voice.run()
 
     threading.Thread(target=read_commands, daemon=True).start()

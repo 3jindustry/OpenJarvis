@@ -11,13 +11,13 @@ np = pytest.importorskip("numpy")
 from openjarvis.home import assistant, changes  # noqa: E402
 from openjarvis.home.listening import (  # noqa: E402
     BLOCK,
-    SAMPLE_RATE,
     Ear,
     Recognizer,
     after_wake_word,
     is_yes,
 )
 from openjarvis.home.voice import _TEXT, Voice, spoken  # noqa: E402
+from openjarvis.home.voice_test import compare  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -51,38 +51,63 @@ def test_spoken_text_has_no_formatting():
     assert spoken("**Oui** : 21 °C\n- `ok`") == "Oui : 21 degrés - ok"
 
 
-class _Stream:
-    read_available = 0
-
-    def __init__(self, loudness):
-        self._loudness = iter(loudness)
-
-    def read(self, count):
-        amplitude = next(self._loudness)
-        block = np.full((count, 1), amplitude, dtype=np.int16)
-        block[::2] *= -1
-        return block, False
+def _ear(*parts):
+    """An ear that hears (loudness, blocks) parts; loud enough is a voice."""
+    ear = Ear(voiced=lambda block: abs(int(block[0])) >= 300)
+    for loudness, count in parts:
+        for _ in range(count):
+            ear.hear(np.full(BLOCK, loudness, dtype=np.int16))
+    return ear
 
 
 def test_ear_cuts_one_utterance_with_its_beginning():
-    stream = _Stream([20] * 40 + [3000] * 30 + [20] * 60)
-    samples = Ear(stream).next_utterance()
+    samples = _ear((20, 40), (3000, 30), (20, 60)).next_utterance()
     blocks = len(samples) // BLOCK
     assert 30 + 10 < blocks < 30 + 45  # speech, a little before, the final silence
 
 
 def test_ear_gives_up_when_nobody_speaks():
-    assert Ear(_Stream([20] * 500)).next_utterance(wait_seconds=2) is None
+    assert _ear((20, 500)).next_utterance(wait_seconds=2) is None
     # A single click is not a voice.
-    click = _Stream([20] * 20 + [9000] + [20] * 500)
-    assert Ear(click).next_utterance(wait_seconds=2) is None
+    click = _ear((20, 20), (9000, 1), (20, 500))
+    assert click.next_utterance(wait_seconds=2) is None
 
 
-def test_ear_gets_used_to_steady_noise():
-    ear = Ear(_Stream([900] * 5000))
-    limit = 15 * SAMPLE_RATE + BLOCK
-    assert len(ear.next_utterance()) <= limit
-    assert ear.next_utterance(wait_seconds=2) is None
+def test_a_quieter_television_does_not_hold_the_sentence_open():
+    samples = _ear((400, 0), (4000, 30), (400, 400)).next_utterance()
+    assert len(samples) // BLOCK < 60
+
+
+def _loud(samples):
+    return bool((samples == 5000).sum() >= 10 * BLOCK)
+
+
+def test_the_name_is_found_in_the_middle_of_other_talk():
+    ear, called = _ear((1000, 300), (5000, 12), (4000, 40), (20, 60)), []
+    samples = ear.wait_for_call(_loud, lambda: False, lambda: called.append(1))
+    assert called == [1]
+    assert _loud(samples) and (samples == 4000).sum() == 40 * BLOCK
+
+
+def test_nothing_is_lost_while_a_slow_check_runs():
+    ear, checks = _ear((1000, 20)), []
+
+    def named(samples):
+        if not checks:  # the call comes while the first check is still running
+            for loudness, count in ((5000, 12), (4000, 30), (20, 40)):
+                for _ in range(count):
+                    ear.hear(np.full(BLOCK, loudness, dtype=np.int16))
+        checks.append(1)
+        return _loud(samples)
+
+    samples = ear.wait_for_call(named, lambda: False)
+    assert _loud(samples) and (samples == 4000).sum() == 30 * BLOCK
+
+
+def test_a_silent_driver_is_an_error(monkeypatch):
+    monkeypatch.setattr("openjarvis.home.listening._NO_SOUND_SECONDS", 0.01)
+    with pytest.raises(OSError):
+        _ear().next_utterance()
 
 
 class _Ear:
@@ -102,9 +127,19 @@ class _Ear:
     def next_utterance(self, interrupted=None, wait_seconds=None):
         return self.utterances.pop(0)
 
+    def wait_for_call(self, named, interrupted, on_call):
+        heard = self.utterances.pop(0)
+        if not named(heard):
+            return None
+        on_call()
+        return heard
+
 
 class _Recognizer:
-    called = staticmethod(after_wake_word)
+    named = staticmethod(
+        lambda heard: after_wake_word(heard, anywhere=True) is not None
+    )
+    question = staticmethod(lambda heard: after_wake_word(heard, anywhere=True))
     text = staticmethod(lambda samples: samples)
 
 
@@ -184,6 +219,13 @@ def test_other_talk_is_ignored():
     assert mouth.said == [] and bubble.shown == []
 
 
+def test_call_shows_at_once_that_jarvis_listens():
+    voice, _, _, bubble = _voice("on jasait, Jarvis, ça va ?")
+    voice.command("on")
+    voice._turn()
+    assert bubble.shown[0] == _TEXT["fr"]["listening"]
+
+
 @pytest.mark.parametrize(("reply", "result"), [("Oui", "fait"), (None, "annulé")])
 def test_a_change_needs_a_spoken_yes(reply, result):
     voice, _, mouth, _ = _voice("Jarvis, allume le garage", reply)
@@ -216,20 +258,41 @@ def test_confirmation_is_a_plain_question(monkeypatch):
     assert assistant.plain_question(other, "fr") == other
 
 
+def test_question_falls_back_to_the_model_that_heard_the_name(monkeypatch):
+    speech = SimpleNamespace(language="fr", model="big", wake_word_model="parakeet")
+    recognizer = Recognizer(speech)
+    heard = {"big": "J'envie ferme la porte", "parakeet": "Jarvi ferme la porte"}
+    monkeypatch.setattr(recognizer, "transcribe", lambda name, samples: heard[name])
+    sound = np.ones(BLOCK * 10, np.int16)
+    assert recognizer.named(sound) and recognizer.question(sound) == "ferme la porte"
+    heard["parakeet"] = "rien"
+    assert not recognizer.named(sound) and recognizer.question(sound) == ""
+
+
 @pytest.mark.parametrize(
-    ("wake_model", "used"), [("base", ["base", "small"]), ("small", ["small"])]
+    ("heard", "question"),
+    [
+        ("il a dit que oui. Jarvis, ferme la porte", "ferme la porte"),
+        ("Jarvi. Jarvis, ferme la porte", "ferme la porte"),
+        ("on mange bientôt bonjour Jarvis", "bonjour"),
+        ("on mange bientôt Jarbi", ""),
+        ("j'ai vu le char vide", None),
+        ("passe-moi le jarre de vis", None),
+        ("j'avais envie", None),
+    ],
 )
-def test_one_model_is_not_run_twice(monkeypatch, wake_model, used):
-    speech = SimpleNamespace(language="fr", model="small", wake_word_model=wake_model)
-    recognizer, seen = Recognizer(speech), []
+def test_the_name_anywhere(heard, question):
+    assert after_wake_word(heard, anywhere=True) == question
 
-    def text(size, samples):
-        seen.append(size)
-        return "Jarvis, ça va ?"
 
-    monkeypatch.setattr(recognizer, "_text", text)
-    assert recognizer.called(np.zeros(SAMPLE_RATE, np.int16)) == "ça va ?"
-    assert seen == used
+def test_voice_test_picks_the_microphone_that_understands():
+    said = ["Jarvis, ferme la porte", "Jarvis !"]
+    recognizer = SimpleNamespace(transcribe=lambda model, sound: said[sound[0]])
+    near = [np.array([0]), np.array([1])]
+    far = [np.array([1]), np.array([1])]
+    result = compare({"far": far, "near": near}, said, recognizer, ["parakeet"])
+    assert result["best"] == "near"
+    assert result["microphones"]["near"]["models"]["parakeet"]["named"] == 2
 
 
 def test_jarvis_listens_again_after_asking_something():
