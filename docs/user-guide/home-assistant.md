@@ -108,9 +108,27 @@ compute_type = "int8"
 voice_id = "ff_siwis"
 ```
 
-Bare greetings are answered at once, without a language model. Set
-`address_as = "monsieur"` under `[tools.home_assistant]` to be greeted that way, and
-describe the tone you want in `default_system_prompt` under `[agent]`.
+Jarvis asks once who is talking, then uses that name. After an answer that ends with a
+question, it keeps listening, so there is no need to say "Jarvis" again. Describe the
+tone you want in `default_system_prompt` under `[agent]`.
+
+### Memory
+
+Off by default. To remember people and conversations between restarts:
+
+```toml
+[tools.home_assistant]
+memory_days = 90        # 0 keeps nothing
+```
+
+Jarvis then keeps, in `~/.openjarvis/home_memory.json` on this computer: names people
+give, what they ask it to remember ("remember that..."), sentences such as "my sister is
+called Julie", and the text of each exchange. Conversations expire after `memory_days`.
+Sound is never kept, nor what an unnamed person says, nor the building's old status.
+
+A name is not proof of identity: anyone near the microphone can give any name and hear
+what that person said. Do not tell Jarvis secrets. "What Jarvis remembers" in the icon's
+menu shows and erases it; "forget me" and "forget everything" also work, with a yes.
 
 ### Let Claude answer (optional)
 
@@ -120,7 +138,7 @@ can answer instead. Install the `inference-cloud` extra, copy the key, then run
 computer and empties the clipboard. `jarvis home online --off` forgets it.
 
 While it is on, the text of the conversation and the building's status that it needs
-go to Anthropic, which bills the key's account. Sound and the wake word stay on this
+(and the memory about the person talking) go to Anthropic, which bills the key's account. Sound and the wake word stay on this
 computer, changes still need your yes, and the local model answers when Claude cannot
 be reached. Choose the model with `online_model` under `[tools.home_assistant]`.
 

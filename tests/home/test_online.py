@@ -139,6 +139,7 @@ def _local(monkeypatch, *answers, status=True):
         content, tools = answers.pop(0)
         return SimpleNamespace(content=content, tool_results=tools)
 
+    assistant._asked = True  # who is talking: not the subject here
     assistant._agent = SimpleNamespace(run=run)
     assistant._config.tools.home_assistant.language = "fr"
     result = ToolResult(

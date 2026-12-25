@@ -51,6 +51,7 @@ _TEXT = {
         "report": "Status now",
         "failed": "Home Assistant did not answer.",
         "open": "Open Home Assistant",
+        "memory": "What Jarvis remembers…",
         "restart": "Restart",
         "quit": "Quit (no more alerts)",
     },
@@ -69,6 +70,7 @@ _TEXT = {
         "report": "Compte rendu maintenant",
         "failed": "Home Assistant n'a pas répondu.",
         "open": "Ouvrir Home Assistant",
+        "memory": "Ce que Jarvis retient…",
         "restart": "Redémarrer",
         "quit": "Quitter (plus aucune alerte)",
     },
@@ -274,6 +276,11 @@ def run() -> None:
             item(words["report"], lambda icon, _: report(icon), default=not has_voice),
             item(words["open"], lambda _icon, _item: open_home_assistant()),
             item(
+                words["memory"],
+                lambda _icon, _item: launch("openjarvis.home.memory_window"),
+                visible=has_voice,
+            ),
+            item(
                 words["restart"],
                 lambda _icon, _item: watcher.start(),
                 visible=lambda _: watcher.state == "stopped",
@@ -291,10 +298,10 @@ def _command(
     return [str(python), "-P", "-m", module]
 
 
-def launch() -> None:
-    """Start the icon in its own process, independent of this one."""
+def launch(module: str = "openjarvis.home.tray") -> None:
+    """Start the icon, or a window, in its own process."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(_command(), cwd=get_config_dir(), creationflags=flags)
+    subprocess.Popen(_command(module), cwd=get_config_dir(), creationflags=flags)
 
 
 def create_shortcuts() -> None:

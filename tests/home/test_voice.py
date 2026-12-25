@@ -146,7 +146,7 @@ class _Assistant:
     def ask(self, text):
         if text.startswith("allume"):
             return "fait" if self._confirm("Allumer ?") else "annulé"
-        return f"réponse à {text}"
+        return f"réponse à « {text} »"
 
 
 def _voice(*utterances):
@@ -166,7 +166,7 @@ def test_question_in_the_same_breath():
     voice, _, mouth, bubble = _voice("Jarvis, ça va ?")
     voice.command("on")
     voice._turn()
-    assert mouth.said == ["réponse à ça va ?"]
+    assert mouth.said == ["réponse à « ça va ? »"]
     assert bubble.shown[-1] == "hidden"
 
 
@@ -174,7 +174,7 @@ def test_name_first_then_question():
     voice, _, mouth, _ = _voice("Jarvis", "ça va ?")
     voice.command("on")
     voice._turn()
-    assert mouth.said == ["réponse à ça va ?"]
+    assert mouth.said == ["réponse à « ça va ? »"]
 
 
 def test_other_talk_is_ignored():
@@ -196,7 +196,7 @@ def test_click_works_with_the_microphone_off_then_closes_it():
     voice, ear, mouth, _ = _voice("ça va ?")
     voice.command("talk")
     voice._turn()
-    assert mouth.said == ["réponse à ça va ?"]
+    assert mouth.said == ["réponse à « ça va ? »"]
     voice.command("close")
     voice._turn()
     assert ear.is_open is False
@@ -232,9 +232,19 @@ def test_one_model_is_not_run_twice(monkeypatch, wake_model, used):
     assert seen == used
 
 
-def test_a_greeting_is_answered_without_a_model():
-    assert assistant.greeting("Bonjour Jarvis!", "fr", "monsieur") == (
-        "Bonjour monsieur ! Qu'est-ce que je peux faire pour toi ?"
+def test_jarvis_listens_again_after_asking_something():
+    voice, _, mouth, _ = _voice("Jarvis, qui es-tu ?", "Jarvis, une blague", "Passe")
+    voice._assistant = SimpleNamespace(
+        ask=lambda text: "Et toi ?" if "qui" in text else f"voici {text}"
     )
-    assert assistant.greeting("Allô", "fr") == "Allô ! Comment ça va ?"
-    assert assistant.greeting("Bonjour, il fait froid ?", "fr") is None
+    voice.command("on")
+    voice._turn()
+    assert mouth.said == ["Et toi ?", "voici une blague"]
+
+
+def test_no_reply_ends_the_conversation():
+    voice, _, mouth, bubble = _voice("Jarvis, allo", None)
+    voice._assistant = SimpleNamespace(ask=lambda text: "À qui je parle ?")
+    voice.command("on")
+    voice._turn()
+    assert mouth.said == ["À qui je parle ?"] and bubble.shown[-1] == "hidden"

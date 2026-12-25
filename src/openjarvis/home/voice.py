@@ -18,12 +18,13 @@ from typing import Any, Callable, Optional
 
 from openjarvis.core.config import load_config
 from openjarvis.core.paths import get_config_dir
-from openjarvis.home.listening import Ear, Recognizer, is_yes
+from openjarvis.home.listening import Ear, Recognizer, after_wake_word, is_yes
 
 logger = logging.getLogger("openjarvis.home.voice")
 
 _ANSWER_SECONDS = 7.0  # to start speaking after the chime
 _RETRY_SECONDS = 10.0
+_MAX_TURNS = 12  # then "Jarvis" must be said again
 
 _TEXT = {
     "en": {
@@ -32,7 +33,7 @@ _TEXT = {
         "understanding": "One moment…",
         "thinking": "I am thinking…",
         "nothing": "I heard nothing.",
-        "failed": "I could not answer. Is Ollama running?",
+        "failed_to_answer": "I could not answer. Check that Ollama is running.",
         "failed_to_load": "My voice could not start.",
     },
     "fr": {
@@ -41,7 +42,7 @@ _TEXT = {
         "understanding": "Un instant…",
         "thinking": "Je réfléchis…",
         "nothing": "Je n'ai rien entendu.",
-        "failed": "Je n'ai pas pu répondre. Est-ce qu'Ollama est ouvert ?",
+        "failed_to_answer": "Je n'ai pas pu répondre. Vérifie qu'Ollama est ouvert.",
         "failed_to_load": "Ma voix n'a pas pu démarrer.",
     },
 }
@@ -218,15 +219,30 @@ class Voice:
         return allowed
 
     def converse(self, question: str) -> None:
+        """Answer, and keep listening as long as Jarvis asks something back."""
         self._bubble.reset()
         question = question or self._listen()
-        if self._bubble.dismissed or self._closing:
-            self._bubble.hide(0)
-            return
-        if not question:
+        if not question and not self._bubble.dismissed and not self._closing:
             self._bubble.show("on", self._words["nothing"])
             self._bubble.hide(3)
             return
+        for _ in range(_MAX_TURNS):
+            if not question or self._bubble.dismissed or self._closing:
+                self._bubble.hide(0)
+                return
+            answer = self._answer(question)
+            if self._bubble.dismissed:
+                continue
+            self._bubble.show("on", answer, question)
+            self._mouth.say(answer)
+            if not answer.rstrip().endswith("?"):
+                break
+            reply = self._listen()
+            called = after_wake_word(reply)
+            question = reply if called is None else called
+        self._bubble.hide(6)
+
+    def _answer(self, question: str) -> str:
         self._bubble.show("waiting", self._words["thinking"], question)
         try:
             if self._assistant is None:
@@ -234,14 +250,11 @@ class Voice:
             started = time.monotonic()
             answer = self._assistant.ask(question)
             _log_time("Answering", started)
+            return answer
         except Exception:
             logger.exception("No answer.")
             self._assistant = None
-            answer = self._words["failed"]
-        if not self._bubble.dismissed:
-            self._bubble.show("on", answer, question)
-            self._mouth.say(answer)
-        self._bubble.hide(6)
+            return self._words["failed_to_answer"]
 
 
 class Microphone(Ear):
