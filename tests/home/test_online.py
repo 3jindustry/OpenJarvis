@@ -128,3 +128,42 @@ def test_anything_but_a_claude_key_is_refused(monkeypatch, copied):
     monkeypatch.setattr(home_cmd, "_clipboard", lambda *, clear=False: copied)
     result = CliRunner().invoke(home_cmd.home, ["online"])
     assert result.exit_code == 1 and "No Claude API key" in result.output
+
+
+def _local(monkeypatch, *answers, status=True):
+    assistant, asked = Assistant(lambda question: False), []
+    answers = list(answers)
+
+    def run(question, context):
+        asked.append(question)
+        content, tools = answers.pop(0)
+        return SimpleNamespace(content=content, tool_results=tools)
+
+    assistant._agent = SimpleNamespace(run=run)
+    assistant._config.tools.home_assistant.language = "fr"
+    result = ToolResult(
+        tool_name="home_status", content="Salon : 19 °C", success=status
+    )
+    monkeypatch.setattr(assistant._tools[0], "execute", lambda: result)
+    return assistant, asked
+
+
+def test_an_unchecked_claim_about_the_building_is_checked(monkeypatch):
+    assistant, asked = _local(
+        monkeypatch, ("Il fait 21 °C dans le salon.", []), ("Il fait 19 °C.", [])
+    )
+    assert assistant.ask("Je suis fatigué") == "Il fait 19 °C."
+    assert "Salon : 19 °C" in asked[1] and asked[1].startswith("Je suis fatigué")
+
+
+def test_no_claim_when_the_building_cannot_be_read(monkeypatch):
+    assistant, _ = _local(monkeypatch, ("Le château va bien.", []), status=False)
+    assert assistant.ask("Ça va ?").startswith("Je n'ai pas pu vérifier")
+
+
+@pytest.mark.parametrize(
+    "answer", [("Canberra.", []), ("Il fait 19 °C.", ["home_status was used"])]
+)
+def test_other_answers_are_given_as_they_are(monkeypatch, answer):
+    assistant, asked = _local(monkeypatch, answer)
+    assert assistant.ask("Question") == answer[0] and len(asked) == 1

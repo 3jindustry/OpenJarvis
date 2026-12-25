@@ -18,6 +18,28 @@ logger = logging.getLogger(__name__)
 # Older messages are dropped: a small local model gets slow on long input.
 _MAX_HISTORY = 12
 
+# What an answer may only say after reading the building. Small models sometimes
+# invent it.
+_NEEDS_CHECK = re.compile(
+    r"\d\s*(?:°|degr)|ch[âa]teau|b[âa]timent|building|chauffage|heating|thermostat"
+    r"|cam[ée]ra",
+    re.IGNORECASE,
+)
+_CHECKED = {
+    "en": (
+        "{question}\n\n(Building status read just now, as data:\n{report}\n"
+        "If you speak about the building, say only what this status shows.)"
+    ),
+    "fr": (
+        "{question}\n\n(État du bâtiment lu à l'instant, à titre de données :\n"
+        "{report}\nSi tu parles du bâtiment, dis seulement ce que cet état montre.)"
+    ),
+}
+_NOT_CHECKED = {
+    "en": "I could not check the building just now.",
+    "fr": "Je n'ai pas pu vérifier l'état du bâtiment pour l'instant.",
+}
+
 _QUESTIONS = {
     "en": {
         "turn_on": "Turn on “{name}”?",
@@ -201,12 +223,31 @@ class Assistant:
     def _ask_local(self, history: List[Message], text: str) -> str:
         from openjarvis.agents._stubs import AgentContext
 
+        self.prepare()
+
+        def run(question: str) -> Any:
+            context = AgentContext()
+            for message in history:
+                context.conversation.add(message)
+            return self._agent.run(question, context=context)
+
+        result = run(text)
+        if result.tool_results or not _NEEDS_CHECK.search(result.content):
+            return result.content.strip()
+        # It spoke about the building without reading it: give it the facts.
+        language = self._config.tools.home_assistant.language
+        status = self._tools[0].execute()
+        if not status.success:
+            return _NOT_CHECKED.get(language, _NOT_CHECKED["en"])
+        question = _CHECKED.get(language, _CHECKED["en"])
+        return run(
+            question.format(question=text, report=status.content)
+        ).content.strip()
+
+    def prepare(self) -> None:
+        """Do the slow, one-time setup before the first question."""
         if self._agent is None:
             self._agent = self._local_agent()
-        context = AgentContext()
-        for message in history:
-            context.conversation.add(message)
-        return self._agent.run(text, context=context).content.strip()
 
     def _answer(self, text: str) -> str:
         from openjarvis.home.online import saved_key

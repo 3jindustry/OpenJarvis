@@ -136,6 +136,15 @@ class Voice:
     def _interrupted(self) -> bool:
         return self._talk or self._closing or not self._always
 
+    def prepare(self) -> None:
+        """Get the language model's side ready, so the first answer is faster."""
+        try:
+            self._assistant = self._make_assistant(self._confirm)
+            self._assistant.prepare()
+        except Exception as exc:
+            # Ollama may still be starting. The first question tries again.
+            logger.info("Not ready to answer yet: %s", type(exc).__name__)
+
     # -- The loop -----------------------------------------------------------
 
     def run(self) -> None:
@@ -304,6 +313,7 @@ def main() -> None:
         try:
             recognizer.load()
             mouth.load()
+            voice.prepare()
         except Exception:
             logger.exception("The voice could not be loaded.")
             report("error")
