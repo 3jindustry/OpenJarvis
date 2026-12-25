@@ -25,6 +25,7 @@ from openjarvis.home.client import (
     HomeAssistantClient,
     HomeAssistantError,
 )
+from openjarvis.home.code import required as code_required
 from openjarvis.home.monitor import HomeMonitor, single_watcher
 from openjarvis.home.report import render_report
 
@@ -52,6 +53,7 @@ _TEXT = {
         "failed": "Home Assistant did not answer.",
         "open": "Open Home Assistant",
         "memory": "What Jarvis remembers…",
+        "code": "Choose the code for changes…",
         "restart": "Restart",
         "quit": "Quit (no more alerts)",
     },
@@ -71,6 +73,7 @@ _TEXT = {
         "failed": "Home Assistant n'a pas répondu.",
         "open": "Ouvrir Home Assistant",
         "memory": "Ce que Jarvis retient…",
+        "code": "Choisir le code pour les changements…",
         "restart": "Redémarrer",
         "quit": "Quitter (plus aucune alerte)",
     },
@@ -276,6 +279,11 @@ def run() -> None:
             item(words["report"], lambda icon, _: report(icon), default=not has_voice),
             item(words["open"], lambda _icon, _item: open_home_assistant()),
             item(
+                words["code"],
+                lambda _icon, _item: launch("openjarvis.home.code_window", "--choose"),
+                visible=lambda _: code_required(),
+            ),
+            item(
                 words["memory"],
                 lambda _icon, _item: launch("openjarvis.home.memory_window"),
                 visible=has_voice,
@@ -298,10 +306,12 @@ def _command(
     return [str(python), "-P", "-m", module]
 
 
-def launch(module: str = "openjarvis.home.tray") -> None:
+def launch(module: str = "openjarvis.home.tray", *arguments: str) -> None:
     """Start the icon, or a window, in its own process."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(_command(module), cwd=get_config_dir(), creationflags=flags)
+    subprocess.Popen(
+        [*_command(module), *arguments], cwd=get_config_dir(), creationflags=flags
+    )
 
 
 def create_shortcuts() -> None:

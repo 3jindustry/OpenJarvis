@@ -8,7 +8,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
-from openjarvis.home import assistant  # noqa: E402
+from openjarvis.home import assistant, changes  # noqa: E402
 from openjarvis.home.listening import (  # noqa: E402
     BLOCK,
     SAMPLE_RATE,
@@ -203,7 +203,7 @@ def test_click_works_with_the_microphone_off_then_closes_it():
 
 
 def test_confirmation_is_a_plain_question(monkeypatch):
-    monkeypatch.setattr(assistant, "_device_name", lambda entity_id: "Garage")
+    monkeypatch.setattr(changes, "_device_name", lambda entity_id: "Garage")
     prompt = (
         "Allow execution of tool 'home_control' with args "
         "{'entity_id': 'light.g', 'action': 'turn_on'}?"

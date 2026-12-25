@@ -13,9 +13,9 @@ from typing import Any, Callable, Dict, List, Optional
 from openjarvis.core.config import load_config
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role
-from openjarvis.home.client import HomeAssistantClient, HomeAssistantError
+from openjarvis.home.changes import change_question
+from openjarvis.home.code import approve, required
 from openjarvis.home.memory import FILE_NAME, Memory, asks_to_remember, introduction
-from openjarvis.home.report import friendly_name
 
 logger = logging.getLogger(__name__)
 
@@ -43,31 +43,6 @@ _NOT_CHECKED = {
     "en": "I could not check the building just now.",
     "fr": "Je n'ai pas pu vérifier l'état du bâtiment pour l'instant.",
 }
-
-_QUESTIONS = {
-    "en": {
-        "turn_on": "Turn on {kind}“{name}”?",
-        "turn_off": "Turn off {kind}“{name}”?",
-        "set_temperature": "Set “{name}” to {temperature} °C?",
-    },
-    "fr": {
-        "turn_on": "Allumer {kind}« {name} » ?",
-        "turn_off": "Éteindre {kind}« {name} » ?",
-        "set_temperature": "Régler « {name} » à {temperature} °C ?",
-    },
-}
-
-# Said in the question: a switch can feed a heater, and a model can mistake it
-# for the light that was asked for.
-_KINDS = {
-    "en": {"light": "the light ", "switch": "the switch ", "fan": "the fan "},
-    "fr": {
-        "light": "la lumière ",
-        "switch": "l'interrupteur ",
-        "fan": "le ventilateur ",
-    },
-}
-
 
 # Greetings are answered at once, without a language model. Keys have no accents.
 _GREETINGS = {
@@ -193,15 +168,8 @@ def greeting(text: str, language: str) -> Optional[str]:
     return key if key in _GREETINGS.get(language, {}) else None
 
 
-def _device_name(entity_id: str) -> str:
-    try:
-        with HomeAssistantClient.from_credentials() as client:
-            for state in client.states():
-                if state.get("entity_id") == entity_id:
-                    return friendly_name(state)
-    except HomeAssistantError:
-        pass
-    return entity_id
+# The start of the tool executor's confirmation text for home_control.
+_CONTROL_PROMPT = "Allow execution of tool 'home_control' with args"
 
 
 def plain_question(prompt: str, language: str) -> str:
@@ -209,21 +177,12 @@ def plain_question(prompt: str, language: str) -> str:
 
     Anything unexpected is shown as is: the person must see what is asked.
     """
-    match = re.fullmatch(
-        r"Allow execution of tool 'home_control' with args (\{.*\})\?", prompt, re.S
-    )
+    match = re.fullmatch(re.escape(_CONTROL_PROMPT) + r" (\{.*\})\?", prompt, re.S)
     if match is None:
         return prompt
     try:
         params: Dict[str, Any] = ast.literal_eval(match.group(1))
-        question = _QUESTIONS.get(language, _QUESTIONS["en"])[params["action"]]
-        return question.format(
-            kind=_KINDS.get(language, _KINDS["en"]).get(
-                params["entity_id"].partition(".")[0], ""
-            ),
-            name=_device_name(params["entity_id"]),
-            temperature=params.get("temperature"),
-        )
+        return change_question(params, language)
     except (AttributeError, KeyError, SyntaxError, TypeError, ValueError):
         return prompt
 
@@ -252,7 +211,8 @@ class Assistant:
         self._asked = False  # who is speaking, once for each conversation
         self._expects_name = False  # the next words may be a bare name
         self._used_tools = False
-        self._ask_person = confirm
+        # With a code, its window is the confirmation.
+        self._ask_person = lambda text: approve(text) if required() else confirm(text)
         self._bus = EventBus(record_history=False)
         self._tools = [
             home_tools.HomeStatusTool(),
@@ -262,7 +222,11 @@ class Assistant:
         ]
         self._engine: Any = None
         self._model = ""
-        self._confirm = lambda prompt: confirm(plain_question(prompt, language))
+        self._confirm = lambda prompt: (
+            # home_control asks for the code itself.
+            (required() and prompt.startswith(_CONTROL_PROMPT))
+            or confirm(plain_question(prompt, language))
+        )
         self._prompt = SystemPromptBuilder(
             agent_template=self._config.agent.default_system_prompt or "",
             memory_files_config=self._config.memory_files,
@@ -497,16 +461,14 @@ class Assistant:
         if self._speaker:
             noted = self._memory.keep_fact(self._speaker, text, now)
         if noted:
+            self._remember_turn(text, say["noted"])
             return say["noted"]
         if asks_to_remember(text):
             self._asked = self._expects_name = True
             return say["not_noted"]
         self._used_tools = False
         answer = self._think(text)
-        self._history += [
-            Message(role=Role.USER, content=text),
-            Message(role=Role.ASSISTANT, content=answer),
-        ]
+        self._remember_turn(text, answer)
         if self._speaker:
             # An old temperature must not come back as a current one.
             kept = "" if self._used_tools else answer
@@ -536,6 +498,12 @@ class Assistant:
                 return answer.format(name=self._speaker)
         special = self._about_memory(text)
         return self._converse(text, now) if special is None else special
+
+    def _remember_turn(self, text: str, answer: str) -> None:
+        self._history += [
+            Message(role=Role.USER, content=text),
+            Message(role=Role.ASSISTANT, content=answer),
+        ]
 
 
 __all__ = ["Assistant", "greeting", "plain_question"]

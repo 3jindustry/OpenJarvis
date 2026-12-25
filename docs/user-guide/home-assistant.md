@@ -129,6 +129,26 @@ the local model, which must accept images. Pictures are held in memory, never sa
 sent, and people are not identified. A small model can miss something, above all at night:
 do not rely on it for security.
 
+### A code for changes
+
+Everyone may ask questions; only the person with the code may change something:
+
+```toml
+[tools.home_assistant]
+require_code = true
+```
+
+Then choose the code in the icon's menu ("Choose the code for changes"). Until a code is
+chosen, every change is refused. Afterwards, each change opens a window that names the
+device and waits one minute for the code. The code is typed, never spoken, and only a
+salted hash is kept, in `~/.openjarvis/home_code.json`. Five wrong codes block changes
+for 15 minutes. The program checks the code, not the language model. Without a screen,
+changes are refused. Seeing and erasing the memory needs the code too.
+
+The code covers Jarvis only: the Home Assistant app and wall switches still work, and
+someone who can use your computer account can edit or delete these files. Lock your
+session when you leave.
+
 ### Memory
 
 Off by default. To remember people and conversations between restarts:
@@ -161,4 +181,4 @@ be reached. Choose the model with `online_model` under `[tools.home_assistant]`.
 
 `jarvis home suggest` asks your configured model for improvements. Agents can use
 `home_status` to read, and `home_control` to change a light, switch, fan or
-thermostat. `home_control` always needs your confirmation.
+thermostat. `home_control` always needs your confirmation, or your code.

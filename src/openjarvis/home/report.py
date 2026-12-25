@@ -38,6 +38,7 @@ _TEXT = {
         "speed": "Last speed test: {down} down, {up} up, {ping} delay.",
         "network": "Network equipment: {on} online, {off} offline.",
         "clients": "Devices connected to the network: {n}.",
+        "equipment": "{name} (network equipment)",
         "no_network": "Home Assistant shows no network equipment.",
     },
     "fr": {
@@ -55,6 +56,7 @@ _TEXT = {
         "speed": "Dernier test : {down} en réception, {up} en envoi, délai {ping}.",
         "network": "Équipements réseau : {on} en ligne, {off} hors ligne.",
         "clients": "Appareils branchés au réseau : {n}.",
+        "equipment": "{name} (équipement réseau)",
         "no_network": "Home Assistant ne montre aucun équipement réseau.",
     },
 }
@@ -114,6 +116,10 @@ def _is_network_equipment(state: Dict[str, Any]) -> bool:
     } <= set(options)
 
 
+def _equipment_name(state: Dict[str, Any]) -> str:
+    return friendly_name(state).removesuffix(" State").removesuffix(" État")
+
+
 def _matches(entity_id: str, patterns: Iterable[str]) -> bool:
     return any(fnmatchcase(entity_id, pattern) for pattern in patterns)
 
@@ -139,7 +145,9 @@ def find_problems(
         if value == "disconnected" and _is_network_equipment(state):
             minutes = (now - since).total_seconds() / 60 if since else float("inf")
             if minutes >= config.offline_minutes:
-                message = words["offline"].format(name=name)
+                message = words["offline"].format(
+                    name=words["equipment"].format(name=_equipment_name(state))
+                )
                 problems.append(Problem(entity_id, "offline", message, since))
         elif value == "unavailable":
             watched = domain in _OFFLINE_DOMAINS or _matches(entity_id, config.watch)
@@ -233,7 +241,7 @@ def render_network(states: List[Dict[str, Any]], config: Any) -> str:
         on = len(equipment) - len(offline)
         lines.append(words["network"].format(on=on, off=len(offline)))
         for state in offline:
-            line = "- " + words["offline"].format(name=friendly_name(state))
+            line = "- " + words["offline"].format(name=_equipment_name(state))
             if since := _timestamp(state.get("last_changed")):
                 when = since.astimezone().strftime("%Y-%m-%d %H:%M")
                 line += f" ({words['since'].format(when=when)})"

@@ -8,11 +8,13 @@ from typing import Any, Callable, Dict
 
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
+from openjarvis.home.changes import change_question
 from openjarvis.home.client import (
     HomeAssistantClient,
     HomeAssistantError,
     valid_entity_id,
 )
+from openjarvis.home.code import WINDOW_SECONDS, ChangeCode, approve, required
 from openjarvis.home.report import friendly_name, render_network, render_report
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
@@ -242,6 +244,7 @@ class HomeControlTool(BaseTool):
             category="home",
             requires_confirmation=True,
             required_capabilities=["network:fetch"],
+            timeout_seconds=WINDOW_SECONDS + 30.0,
         )
 
     def execute(self, **params: Any) -> ToolResult:
@@ -263,6 +266,18 @@ class HomeControlTool(BaseTool):
                     f"The temperature must be between {low:g} and {high:g} °C."
                 )
             data["temperature"] = target
+        # Checked here, not in the conversation, so that no caller can skip it.
+        if required():
+            if not ChangeCode().is_set:
+                return self._failure(
+                    "Refused: the owner must first choose a code in the Jarvis icon's "
+                    "menu. Nothing changed."
+                )
+            if not approve(change_question(params, _load_settings().language)):
+                return self._failure(
+                    "Refused: only the owner, with the code, can make changes. "
+                    "Nothing changed."
+                )
         try:
             with HomeAssistantClient.from_credentials() as client:
                 client.call_service(domain, str(action), data)

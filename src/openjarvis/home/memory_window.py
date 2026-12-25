@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from openjarvis.core.config import load_config
 from openjarvis.core.paths import get_config_dir
+from openjarvis.home.code import ChangeCode, approve, required
 from openjarvis.home.memory import FILE_NAME, Memory
 
 _TEXT = {
@@ -16,6 +17,7 @@ _TEXT = {
         "sure": "Erase everything Jarvis remembers? This cannot be undone.",
         "sure_person": "Forget {name}? This cannot be undone.",
         "close": "Close",
+        "see": "Show what Jarvis remembers?",
     },
     "fr": {
         "title": "Ce que Jarvis retient",
@@ -26,6 +28,7 @@ _TEXT = {
         "sure": "Effacer tout ce que Jarvis retient ? C'est définitif.",
         "sure_person": "Oublier {name} ? C'est définitif.",
         "close": "Fermer",
+        "see": "Montrer ce que Jarvis retient ?",
     },
 }
 
@@ -37,6 +40,13 @@ def main() -> None:
     settings = load_config().tools.home_assistant
     words = _TEXT.get(settings.language, _TEXT["en"])
     memory = Memory(get_config_dir() / FILE_NAME, settings.memory_days)
+
+    # Private conversations, and the buttons that erase them. Before the first code
+    # is chosen there is nothing to check yet, but erasing stays closed.
+    protected = required()
+    if protected and ChangeCode().is_set and not approve(words["see"]):
+        return
+    may_erase = not protected or ChangeCode().is_set
 
     root = tk.Tk()
     root.title(words["title"])
@@ -74,9 +84,14 @@ def main() -> None:
             show()
 
     person.pack(side="left")
-    ttk.Button(bar, text=words["forget"], command=forget).pack(side="left", padx=6)
+    forget_button = ttk.Button(bar, text=words["forget"], command=forget)
+    forget_button.pack(side="left", padx=6)
     ttk.Button(bar, text=words["close"], command=root.destroy).pack(side="right")
-    ttk.Button(bar, text=words["erase"], command=erase).pack(side="right", padx=6)
+    erase_button = ttk.Button(bar, text=words["erase"], command=erase)
+    erase_button.pack(side="right", padx=6)
+    if not may_erase:
+        for button in (forget_button, erase_button):
+            button.state(["disabled"])
     show()
     root.mainloop()
 
