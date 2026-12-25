@@ -417,3 +417,22 @@ def test_cli_chat_can_read_and_control_the_building(monkeypatch):
     assert seen["agent_name"] == "orchestrator"
     assert seen["tools"] == "home_status,home_control"
     assert seen["voice_mode"] is True
+
+
+def test_a_search_lists_lights_and_temperatures_before_the_rest():
+    from openjarvis.tools.home_assistant import _rank
+
+    temperature = {"device_class": "temperature"}
+    states = [
+        {"entity_id": "update.garage", "attributes": {}},
+        {"entity_id": "switch.garage_floor", "attributes": {}},
+        {"entity_id": "sensor.garage", "attributes": temperature},
+        {"entity_id": "light.garage", "attributes": None},
+    ]
+    names = [state["entity_id"] for state in sorted(states, key=_rank)]
+    assert names == [
+        "light.garage",
+        "sensor.garage",
+        "switch.garage_floor",
+        "update.garage",
+    ]

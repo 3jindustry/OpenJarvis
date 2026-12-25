@@ -208,7 +208,10 @@ def test_confirmation_is_a_plain_question(monkeypatch):
         "Allow execution of tool 'home_control' with args "
         "{'entity_id': 'light.g', 'action': 'turn_on'}?"
     )
-    assert assistant.plain_question(prompt, "fr") == "Allumer « Garage » ?"
+    assert assistant.plain_question(prompt, "fr") == "Allumer la lumière « Garage » ?"
+    switch = prompt.replace("light.g", "switch.g")
+    question = assistant.plain_question(switch, "fr")
+    assert question == "Allumer l'interrupteur « Garage » ?"
     other = "Allow execution of tool 'shell' with args {}?"
     assert assistant.plain_question(other, "fr") == other
 

@@ -15,7 +15,22 @@ from openjarvis.home.client import (
 from openjarvis.home.report import friendly_name, render_report
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
-_MAX_RESULTS = 40
+_MAX_RESULTS = 25
+# What people ask about, first. The rest (updates, signal strengths) comes last.
+_FIRST = ("light", "climate", "fan", "switch", "lock", "cover", "camera")
+
+
+def _rank(state: Dict[str, Any]) -> float:
+    domain = state["entity_id"].partition(".")[0]
+    if domain in _FIRST:
+        return _FIRST.index(domain)
+    kind = (state.get("attributes") or {}).get("device_class")
+    if kind == "temperature":
+        return 1.5  # just after the thermostats
+    if kind in {"humidity", "door", "motion", "occupancy"}:
+        return len(_FIRST)
+    return len(_FIRST) + 1
+
 
 # The only actions an agent may request. Locks, alarm panels, scripts and
 # shell-like services are left out on purpose.
@@ -81,7 +96,7 @@ class HomeStatusTool(BaseTool):
                 "state": s.get("state"),
                 "unit": (s.get("attributes") or {}).get("unit_of_measurement"),
             }
-            for s in states
+            for s in sorted(states, key=_rank)
             if search in f"{s['entity_id']} {friendly_name(s)}".casefold()
         ]
         content = json.dumps(
@@ -103,7 +118,8 @@ class HomeControlTool(BaseTool):
             description=(
                 "Turn one light, switch or fan on or off, or set one thermostat's "
                 "temperature. The user must confirm. Find the entity_id with "
-                "home_status first."
+                "home_status first. When asked for a light, use only a light.* "
+                "device: a switch can be a heater. If there is none, say so."
             ),
             parameters={
                 "type": "object",

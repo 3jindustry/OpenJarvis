@@ -42,14 +42,25 @@ _NOT_CHECKED = {
 
 _QUESTIONS = {
     "en": {
-        "turn_on": "Turn on “{name}”?",
-        "turn_off": "Turn off “{name}”?",
+        "turn_on": "Turn on {kind}“{name}”?",
+        "turn_off": "Turn off {kind}“{name}”?",
         "set_temperature": "Set “{name}” to {temperature} °C?",
     },
     "fr": {
-        "turn_on": "Allumer « {name} » ?",
-        "turn_off": "Éteindre « {name} » ?",
+        "turn_on": "Allumer {kind}« {name} » ?",
+        "turn_off": "Éteindre {kind}« {name} » ?",
         "set_temperature": "Régler « {name} » à {temperature} °C ?",
+    },
+}
+
+# Said in the question: a switch can feed a heater, and a model can mistake it
+# for the light that was asked for.
+_KINDS = {
+    "en": {"light": "the light ", "switch": "the switch ", "fan": "the fan "},
+    "fr": {
+        "light": "la lumière ",
+        "switch": "l'interrupteur ",
+        "fan": "le ventilateur ",
     },
 }
 
@@ -117,10 +128,13 @@ def plain_question(prompt: str, language: str) -> str:
         params: Dict[str, Any] = ast.literal_eval(match.group(1))
         question = _QUESTIONS.get(language, _QUESTIONS["en"])[params["action"]]
         return question.format(
+            kind=_KINDS.get(language, _KINDS["en"]).get(
+                params["entity_id"].partition(".")[0], ""
+            ),
             name=_device_name(params["entity_id"]),
             temperature=params.get("temperature"),
         )
-    except (KeyError, SyntaxError, TypeError, ValueError):
+    except (AttributeError, KeyError, SyntaxError, TypeError, ValueError):
         return prompt
 
 
