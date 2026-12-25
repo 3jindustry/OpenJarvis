@@ -91,7 +91,13 @@ from one computer only: two of them send every alert twice.
 
 `jarvis home chat` opens a conversation that can read and control the building. Add
 `--voice` to speak and hear the answers, after installing the `speech` and `voice`
-extras. The Windows icon has both in its menu. For French, in `config.toml`:
+extras.
+
+With those extras, the Windows icon also answers by voice, without a window: click it,
+or choose "Listen for Jarvis" in its menu and say "Jarvis, is everything all right?".
+The microphone then stays open until you turn it off in the same menu. Sound is
+recognized in memory on this computer, never saved or sent. A change to a device
+still needs a spoken or clicked yes. For French, in `config.toml`:
 
 ```toml
 [speech]

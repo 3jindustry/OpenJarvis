@@ -417,6 +417,3 @@ def test_cli_chat_can_read_and_control_the_building(monkeypatch):
     assert seen["agent_name"] == "orchestrator"
     assert seen["tools"] == "home_status,home_control"
     assert seen["voice_mode"] is True
-    # From the icon, the window stays until a key is pressed.
-    result = CliRunner().invoke(home_cmd.home, ["chat", "--own-window"])
-    assert result.exit_code == 0

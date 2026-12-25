@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from io import StringIO
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 pytest.importorskip("PIL")
 
 from openjarvis.home import tray
+from openjarvis.home.artwork import draw_icon
 from openjarvis.home.client import HomeAssistantAuthError, HomeAssistantError
 from openjarvis.home.monitor import single_watcher
 
@@ -54,7 +56,7 @@ def _client(monkeypatch):
 
 @pytest.mark.parametrize("state", ["on", "waiting", "stopped"])
 def test_icon_is_drawn_for_each_state(state):
-    image = tray.draw_icon(state, 32)
+    image = draw_icon(state, 32)
     assert image.size == (32, 32)
     assert image.getpixel((0, 0))[3] == 0  # transparent corner
 
@@ -117,11 +119,43 @@ def test_quit_leaves_nothing_that_keeps_the_process_alive(monkeypatch):
     hold.set()
 
 
-def test_chat_opens_in_its_own_window(monkeypatch):
-    calls = []
-    monkeypatch.setattr(tray.subprocess, "Popen", lambda a, **k: calls.append(a))
-    tray.open_chat("--voice")
-    assert calls[0][1:] == [
-        *("-P", "-m", "openjarvis.cli"),
-        *("home", "chat", "--own-window", "--voice"),
-    ]
+class _Process:
+    def __init__(self):
+        self.stdin, self.stdout, self.code = StringIO(), [], None
+
+    def poll(self):
+        return self.code
+
+
+@pytest.fixture
+def processes(monkeypatch):
+    started = []
+
+    def popen(*args, **kwargs):
+        started.append(_Process())
+        return started[-1]
+
+    monkeypatch.setattr(tray.subprocess, "Popen", popen)
+    return started
+
+
+def test_microphone_stays_off_until_chosen_and_choice_is_kept(tmp_path, processes):
+    settings = tmp_path / "voice.json"
+    helper = tray.VoiceHelper(settings)
+    helper.keep_running()
+    assert processes == []
+    helper.set_always(True)
+    assert processes[0].stdin.getvalue() == "on\n"
+    assert tray.VoiceHelper(settings).always is True
+    helper.set_always(False)
+    assert processes[0].stdin.getvalue() == "on\noff\n"
+    assert tray.VoiceHelper(settings).always is False
+
+
+def test_voice_restarts_after_a_crash(tmp_path, processes):
+    helper = tray.VoiceHelper(tmp_path / "voice.json")
+    helper.set_always(True)
+    processes[0].code = 1
+    time.sleep(0.02)
+    helper.keep_running()
+    assert processes[1].stdin.getvalue() == "on\n"

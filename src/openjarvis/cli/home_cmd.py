@@ -165,34 +165,20 @@ def watch() -> None:
 
 @home.command()
 @click.option("--voice", is_flag=True, help="Speak, and hear the answers.")
-@click.option(
-    "--own-window",
-    is_flag=True,
-    hidden=True,
-    help="Opened from the icon: keep the window open when the chat cannot start.",
-)
 @click.option("-m", "--model", default=None, help="Model to use for this chat.")
 @click.pass_context
-def chat(ctx: click.Context, voice: bool, own_window: bool, model: str | None) -> None:
+def chat(ctx: click.Context, voice: bool, model: str | None) -> None:
     """Talk with Jarvis about the building."""
     from openjarvis.cli.chat_cmd import chat as general_chat
 
-    try:
-        ctx.invoke(
-            general_chat,
-            model_name=model,
-            agent_name="orchestrator",
-            tools="home_status,home_control",
-            voice_mode=voice,
-            skip_runtime_panel=True,
-        )
-    except (Exception, SystemExit) as exc:
-        if not own_window:
-            raise
-        # The window would close before anyone could read the reason.
-        if not isinstance(exc, SystemExit):
-            click.echo(f"{type(exc).__name__}: {exc}", err=True)
-        click.pause()
+    ctx.invoke(
+        general_chat,
+        model_name=model,
+        agent_name="orchestrator",
+        tools="home_status,home_control",
+        voice_mode=voice,
+        skip_runtime_panel=True,
+    )
 
 
 @home.command()
