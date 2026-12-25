@@ -167,3 +167,13 @@ def test_it_is_someone_without_being_asked(talk):
     assert jarvis._speaker == "Daniel"  # not a new person in mid-conversation
     jarvis.ask("Je te présente Marie")
     assert jarvis.ask("C'est Daniel").startswith("Contente de t'entendre, Daniel")
+
+
+def test_a_new_greeting_or_a_question_about_oneself_asks_the_name_again(talk):
+    make, _, answers, _ = talk
+    jarvis = make()
+    jarvis.ask("Raconte une blague")
+    assert jarvis.ask("Bonjour").endswith("À qui je parle ?")
+    assert jarvis.ask("Qu'est-ce que tu sais sur moi ?") == "À qui je parle ?"
+    assert len(answers) == 1  # a model would make something up
+    assert jarvis.ask("Daniel").startswith("Enchantée")
