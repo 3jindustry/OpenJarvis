@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 from typing import Any, Callable, Optional
 
@@ -51,6 +52,11 @@ def spoken(text: str) -> str:
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"[*_`#>|]+", " ", text)
     return re.sub(r"\s+", " ", text.replace("°C", " degrés")).strip()
+
+
+def _log_time(step: str, started: float) -> None:
+    """Durations only: what is said near the microphone is never logged."""
+    logger.info("%s took %.1f s.", step, time.monotonic() - started)
 
 
 class Mouth:
@@ -167,7 +173,10 @@ class Voice:
         samples = self._ear.next_utterance(self._interrupted)
         if samples is None:
             return
+        started = time.monotonic()
         question = self._recognizer.called(samples)
+        if question is not None:
+            _log_time("Understanding", started)
         if question is not None and self._always:
             self.converse(question)
             self._ear.flush()
@@ -213,7 +222,9 @@ class Voice:
         try:
             if self._assistant is None:
                 self._assistant = self._make_assistant(self._confirm)
+            started = time.monotonic()
             answer = self._assistant.ask(question)
+            _log_time("Answering", started)
         except Exception:
             logger.exception("No answer.")
             self._assistant = None
@@ -243,6 +254,10 @@ def main() -> None:
     logging.basicConfig(
         level=logging.WARNING, format="%(asctime)s %(message)s", handlers=[handler]
     )
+    logger.setLevel(logging.INFO)
+    # A spoken conversation is short. A smaller context loads faster and leaves
+    # more of the graphics card free.
+    os.environ.setdefault("JARVIS_NUM_CTX", "8192")
     # Libraries print warnings; stdout is for the icon only.
     icon = sys.stdout
     sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import ast
+import logging
 import re
-from typing import Any, Callable, Dict, List
+import unicodedata
+from typing import Any, Callable, Dict, List, Optional
 
 from openjarvis.core.config import load_config
 from openjarvis.core.types import Message, Role
 from openjarvis.home.client import HomeAssistantClient, HomeAssistantError
 from openjarvis.home.report import friendly_name
+
+logger = logging.getLogger(__name__)
 
 # Older messages are dropped: a small local model gets slow on long input.
 _MAX_HISTORY = 12
@@ -26,6 +30,44 @@ _QUESTIONS = {
         "set_temperature": "Régler « {name} » à {temperature} °C ?",
     },
 }
+
+
+# Answered at once, without a language model. Keys have no accents.
+_GREETINGS = {
+    "fr": {
+        "bonjour": "Bonjour{name} ! Qu'est-ce que je peux faire pour toi ?",
+        "bon matin": "Bon matin{name} ! Qu'est-ce que je peux faire pour toi ?",
+        "bonsoir": "Bonsoir{name} ! Qu'est-ce que je peux faire pour toi ?",
+        "salut": "Salut{name} ! Comment ça va ?",
+        "allo": "Allô{name} ! Comment ça va ?",
+        "coucou": "Coucou{name} ! Comment ça va ?",
+        "merci": "Avec plaisir{name} !",
+        "merci beaucoup": "Avec plaisir{name} !",
+        "bonne nuit": "Bonne nuit{name} !",
+        "bonne journee": "Bonne journée à toi aussi{name} !",
+    },
+    "en": {
+        "hello": "Hello{name}! What can I do for you?",
+        "good morning": "Good morning{name}! What can I do for you?",
+        "good evening": "Good evening{name}! What can I do for you?",
+        "good night": "Good night{name}!",
+        "thanks": "My pleasure{name}!",
+        "thank you": "My pleasure{name}!",
+    },
+}
+
+
+def greeting(text: str, language: str, address_as: str = "") -> Optional[str]:
+    """Return the answer to a bare greeting, or None for anything else."""
+    plain = unicodedata.normalize("NFD", text.casefold())
+    plain = "".join(char for char in plain if not unicodedata.combining(char))
+    words = re.sub(r"[^a-z]+", " ", plain).split()
+    if words and words[-1] == "jarvis":
+        words.pop()
+    answer = _GREETINGS.get(language, {}).get(" ".join(words))
+    if answer is None:
+        return None
+    return answer.format(name=f" {address_as}" if address_as else "")
 
 
 def _device_name(entity_id: str) -> str:
@@ -61,29 +103,50 @@ def plain_question(prompt: str, language: str) -> str:
 
 
 class Assistant:
-    """The configured model with the two Home Assistant tools."""
+    """A conversation with the two Home Assistant tools."""
 
     def __init__(self, confirm: Callable[[str], bool]) -> None:
+        import openjarvis.tools.home_assistant as home_tools
+        from openjarvis.core.events import EventBus
+        from openjarvis.prompt.builder import SystemPromptBuilder
+
+        self._config = load_config()
+        language = self._config.tools.home_assistant.language
+        self._bus = EventBus(record_history=False)
+        self._tools = [home_tools.HomeStatusTool(), home_tools.HomeControlTool()]
+        self._confirm = lambda prompt: confirm(plain_question(prompt, language))
+        self._prompt = SystemPromptBuilder(
+            agent_template=self._config.agent.default_system_prompt or "",
+            memory_files_config=self._config.memory_files,
+            system_prompt_config=self._config.system_prompt,
+        )
+        self._agent: Any = None
+        self._history: List[Message] = []
+
+    def _limits(self, security: Any) -> Dict[str, Any]:
+        return {
+            "capability_policy": security.capability_policy,
+            "rate_limiter": security.rate_limiter,
+            "agent_id": "orchestrator",
+        }
+
+    def _local_agent(self) -> Any:
+        """The configured model, from the local engine."""
         import io
 
         from rich.console import Console
 
-        import openjarvis.tools.home_assistant as home_tools
         from openjarvis.agents.orchestrator import OrchestratorAgent
         from openjarvis.cli._model_switch import resolve_chat_cli_model
-        from openjarvis.core.events import EventBus
         from openjarvis.engine import get_engine
         from openjarvis.intelligence import register_builtin_models
-        from openjarvis.prompt.builder import SystemPromptBuilder
         from openjarvis.security import setup_security
         from openjarvis.security.runtime import (
             agent_security_kwargs,
             wire_agent_security,
         )
 
-        config = load_config()
-        language = config.tools.home_assistant.language
-        bus = EventBus(record_history=False)
+        config = self._config
         register_builtin_models()
         resolved = get_engine(config, None)
         if resolved is None:
@@ -102,37 +165,68 @@ class Assistant:
         )
         if not model:
             raise RuntimeError("No language model is installed.")
-        security = setup_security(config, engine, bus)
-        limits = {
-            "capability_policy": security.capability_policy,
-            "rate_limiter": security.rate_limiter,
-            "agent_id": "orchestrator",
-        }
-        self._agent = OrchestratorAgent(
+        security = setup_security(config, engine, self._bus)
+        limits = self._limits(security)
+        agent = OrchestratorAgent(
             security.engine,
             model,
-            bus=bus,
-            tools=[home_tools.HomeStatusTool(), home_tools.HomeControlTool()],
+            bus=self._bus,
+            tools=self._tools,
             max_turns=config.agent.max_turns,
             interactive=True,
-            confirm_callback=lambda prompt: confirm(plain_question(prompt, language)),
-            prompt_builder=SystemPromptBuilder(
-                agent_template=config.agent.default_system_prompt or "",
-                memory_files_config=config.memory_files,
-                system_prompt_config=config.system_prompt,
-            ),
+            confirm_callback=self._confirm,
+            prompt_builder=self._prompt,
             **agent_security_kwargs(OrchestratorAgent, **limits),
         )
-        wire_agent_security(self._agent, bus=bus, **limits)
-        self._history: List[Message] = []
+        wire_agent_security(agent, bus=self._bus, **limits)
+        return agent
 
-    def ask(self, text: str) -> str:
+    def _ask_online(self, key: str, history: List[Message], text: str) -> str:
+        from openjarvis.home.online import OnlineAnswer
+        from openjarvis.security import setup_security
+        from openjarvis.tools._stubs import ToolExecutor
+
+        executor = ToolExecutor(
+            self._tools,
+            self._bus,
+            interactive=True,
+            confirm_callback=self._confirm,
+            **self._limits(setup_security(self._config, None, self._bus)),
+        )
+        model = self._config.tools.home_assistant.online_model
+        return OnlineAnswer(key, model, executor).ask(
+            self._prompt.build(), history, text
+        )
+
+    def _ask_local(self, history: List[Message], text: str) -> str:
         from openjarvis.agents._stubs import AgentContext
 
+        if self._agent is None:
+            self._agent = self._local_agent()
         context = AgentContext()
-        for message in self._history[-_MAX_HISTORY:]:
+        for message in history:
             context.conversation.add(message)
-        answer = self._agent.run(text, context=context).content.strip()
+        return self._agent.run(text, context=context).content.strip()
+
+    def _answer(self, text: str) -> str:
+        from openjarvis.home.online import saved_key
+
+        settings = self._config.tools.home_assistant
+        quick = greeting(text, settings.language, settings.address_as)
+        if quick is not None:
+            return quick
+        history = self._history[-_MAX_HISTORY:]
+        key = saved_key()
+        if key:
+            try:
+                return self._ask_online(key, history, text)
+            except Exception as exc:
+                # Without the message: it could quote the conversation.
+                logger.warning("Claude did not answer: %s", type(exc).__name__)
+        return self._ask_local(history, text)
+
+    def ask(self, text: str) -> str:
+        answer = self._answer(text)
         self._history += [
             Message(role=Role.USER, content=text),
             Message(role=Role.ASSISTANT, content=answer),
@@ -140,4 +234,4 @@ class Assistant:
         return answer
 
 
-__all__ = ["Assistant", "plain_question"]
+__all__ = ["Assistant", "greeting", "plain_question"]

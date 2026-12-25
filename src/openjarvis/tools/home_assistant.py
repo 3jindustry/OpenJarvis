@@ -46,7 +46,9 @@ class HomeStatusTool(BaseTool):
             description=(
                 "Read the building's live status from Home Assistant. Without a "
                 "search, returns the problems and temperatures. With a search, "
-                "returns the matching devices and their state."
+                "returns the matching devices and their state. Only for questions "
+                "about the building, not for greetings, small talk or general "
+                "questions."
             ),
             parameters={
                 "type": "object",

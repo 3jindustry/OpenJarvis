@@ -27,6 +27,8 @@ from openjarvis.home.voice import _TEXT, Voice, spoken  # noqa: E402
         ("Hey Jarvis allume le garage", "allume le garage"),
         ("Écoute, Jarvis. Ça va ?", "Ça va ?"),
         ("Jarvis.", ""),
+        ("Hey Jarvis", ""),
+        ("Bonjour, Jarvis !", "Bonjour"),
         ("J'arvis, bonjour", "bonjour"),
         ("J'arvie est-ce que ça va ?", "est-ce que ça va ?"),
         ("J'arrive dans cinq minutes", None),
@@ -225,3 +227,11 @@ def test_one_model_is_not_run_twice(monkeypatch, wake_model, used):
     monkeypatch.setattr(recognizer, "_text", text)
     assert recognizer.called(np.zeros(SAMPLE_RATE, np.int16)) == "ça va ?"
     assert seen == used
+
+
+def test_a_greeting_is_answered_without_a_model():
+    assert assistant.greeting("Bonjour Jarvis!", "fr", "monsieur") == (
+        "Bonjour monsieur ! Qu'est-ce que je peux faire pour toi ?"
+    )
+    assert assistant.greeting("Allô", "fr") == "Allô ! Comment ça va ?"
+    assert assistant.greeting("Bonjour, il fait froid ?", "fr") is None

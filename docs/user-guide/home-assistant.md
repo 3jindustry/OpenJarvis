@@ -108,6 +108,22 @@ compute_type = "int8"
 voice_id = "ff_siwis"
 ```
 
+Bare greetings are answered at once, without a language model. Set
+`address_as = "monsieur"` under `[tools.home_assistant]` to be greeted that way, and
+describe the tone you want in `default_system_prompt` under `[agent]`.
+
+### Let Claude answer (optional)
+
+A small local model is limited in conversation. With your own Claude API key, Claude
+can answer instead. Install the `inference-cloud` extra, copy the key, then run
+`jarvis home online`: it reads the key from the clipboard, checks it, saves it on this
+computer and empties the clipboard. `jarvis home online --off` forgets it.
+
+While it is on, the text of the conversation and the building's status that it needs
+go to Anthropic, which bills the key's account. Sound and the wake word stay on this
+computer, changes still need your yes, and the local model answers when Claude cannot
+be reached. Choose the model with `online_model` under `[tools.home_assistant]`.
+
 `jarvis home suggest` asks your configured model for improvements. Agents can use
 `home_status` to read, and `home_control` to change a light, switch, fan or
 thermostat. `home_control` always needs your confirmation.

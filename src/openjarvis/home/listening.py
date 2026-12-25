@@ -6,6 +6,7 @@ disk or sent anywhere, and words not addressed to Jarvis are not logged.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from collections import deque
@@ -20,16 +21,27 @@ _SILENCE_BLOCKS = round(0.9 * _BLOCKS_PER_SECOND)
 _MAX_BLOCKS = round(15 * _BLOCKS_PER_SECOND)
 _MIN_LEVEL = 250.0  # of 32768
 _WAKE_SECONDS = 3.0
+_THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
 
 # How speech recognition writes the name, after removing accents and case.
 _WAKE = re.compile(
-    r"\b(?:d?jarvi(?:s|ss|sse|ce|x|e)?|charvis|jarviste|jervis|j arvi[es]?)\b[\s,.!?:;-]*"
+    r"\b(?:d?jarvi(?:s|ss|sse|ce|x|e)?|charvis|jarviste|jervis|j arvi[es]?)\b"
+    r"[\s,.!?:;-]*"
 )
 _YES = frozenset(
     {
         *("oui", "ouais", "ok", "okay", "d accord", "vas y", "c est bon", "correct"),
         *("oui vas y", "oui s il te plait", "oui oui", "oui jarvis"),
         *("yes", "yep", "go ahead", "yes please"),
+    }
+)
+
+_GREETINGS = frozenset(
+    {
+        *("bonjour", "bonsoir", "salut", "allo", "coucou", "bon matin"),
+        *("merci", "merci beaucoup", "bonne nuit", "bonne journee"),
+        *("hello", "good morning", "good evening", "good night", "thank you"),
+        "thanks",
     }
 )
 
@@ -45,13 +57,20 @@ def _plain(text: str) -> str:
 def after_wake_word(text: str) -> Optional[str]:
     """Return what follows "Jarvis", or None when it was not said.
 
+    "Bonjour Jarvis" is a greeting to answer, so there the greeting is returned.
     Only near the start: "Jarvis" inside a longer talk is not a call.
     """
     text = unicodedata.normalize("NFC", text)
     match = _WAKE.search(_plain(text).replace("'", " "))
     if match is None or len(text[: match.start()].split()) > 2:
         return None
-    return text[match.end() :].strip()
+    before = text[: match.start()].strip(" ,.!?:;-")
+    return text[match.end() :].strip() or (before if is_greeting(before) else "")
+
+
+def is_greeting(text: str) -> bool:
+    """True when the whole text is a greeting or a thank you."""
+    return re.sub(r"[^a-z]+", " ", _plain(text)).strip() in _GREETINGS
 
 
 def is_yes(text: str) -> bool:
@@ -150,7 +169,7 @@ class Recognizer:
         self._model(self._speech.model)
         self._model(self._speech.wake_word_model, threads=2)
 
-    def _model(self, size: str, threads: int = 4) -> Any:
+    def _model(self, size: str, threads: int = _THREADS) -> Any:
         if size not in self._models:
             from faster_whisper import WhisperModel
 
@@ -191,4 +210,4 @@ class Recognizer:
         return self._text(self._speech.model, samples)
 
 
-__all__ = ["Ear", "Recognizer", "after_wake_word", "is_yes"]
+__all__ = ["Ear", "Recognizer", "after_wake_word", "is_greeting", "is_yes"]

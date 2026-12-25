@@ -1142,6 +1142,9 @@ class HomeAssistantConfig:
     arrivals: List[HomeArrivalConfig] = field(default_factory=list)
     watch: List[str] = field(default_factory=list)  # extra entities, globs allowed
     ignore: List[str] = field(default_factory=list)  # never report these
+    address_as: str = ""  # how Jarvis greets the owner, e.g. "monsieur"
+    # Claude model for the conversation, used only after "jarvis home online".
+    online_model: str = "claude-opus-5-6"
     # Limits for temperatures an agent may request.
     min_setpoint: float = 15.0
     max_setpoint: float = 24.0

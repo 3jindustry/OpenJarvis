@@ -28,6 +28,8 @@ STATUS
 """
 
 
+_CLAUDE_KEY_SHAPE = re.compile(r"sk-ant-(?!admin)[\w-]+", re.ASCII)
+
 # Home Assistant long-lived tokens are JSON Web Tokens: three base64url parts.
 _TOKEN_SHAPE = re.compile(r"[\w-]+\.[\w-]+\.[\w-]+", re.ASCII)
 
@@ -101,10 +103,54 @@ def setup(url: str, clipboard: bool) -> None:
     save_credential(CREDENTIAL_TOOL, TOKEN_KEY, token)
     click.echo(f"Connected: {count} entities found.")
     if clipboard:
-        try:
-            _clipboard(clear=True)
-        except click.ClickException:
-            click.echo("Copy something else now: the token is still in the clipboard.")
+        _empty_clipboard()
+
+
+def _empty_clipboard() -> None:
+    try:
+        _clipboard(clear=True)
+    except click.ClickException:
+        click.echo("Copy something else now: the secret is still in the clipboard.")
+
+
+@home.command()
+@click.option("--off", is_flag=True, help="Forget the key and answer locally again.")
+def online(off: bool) -> None:
+    """Let Claude answer in the conversation, with the API key you copied.
+
+    The key is read from the clipboard. The text of the conversation and the
+    building's status that it needs are then sent to Anthropic, which bills the
+    key's account. Sound is still recognized on this computer.
+    """
+    from openjarvis.core.credentials import delete_credential, save_credential
+    from openjarvis.home.online import CREDENTIAL_TOOL as ONLINE_TOOL
+    from openjarvis.home.online import KEY, check_key
+
+    if off:
+        delete_credential(ONLINE_TOOL, KEY)
+        click.echo("Claude is off. The model on this computer answers.")
+        return
+    key = _clipboard().strip()
+    if not _CLAUDE_KEY_SHAPE.fullmatch(key):
+        raise click.ClickException(
+            "No Claude API key in the clipboard. Copy the whole key (sk-ant-...), "
+            "then run this again."
+        )
+    model = _settings().online_model
+    try:
+        check_key(key, model)
+    except ImportError:
+        raise click.ClickException(
+            "Install it first: uv sync --inexact --extra inference-cloud"
+        ) from None
+    except Exception as exc:
+        # "from None": the original error can carry the key.
+        raise click.ClickException(
+            f"Claude did not accept this key for {model} ({type(exc).__name__})."
+        ) from None
+    save_credential(ONLINE_TOOL, KEY, key)
+    _empty_clipboard()
+    click.echo(f"Claude is on, with {model}. To turn it off: jarvis home online --off")
 
 
 @home.command()
