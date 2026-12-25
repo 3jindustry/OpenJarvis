@@ -178,10 +178,12 @@ class Recognizer:
 
     def called(self, samples: Any) -> Optional[str]:
         """Return the words after "Jarvis", or None when Jarvis was not called."""
-        start = samples[: int(_WAKE_SECONDS * SAMPLE_RATE)]
-        if after_wake_word(self._text(self._speech.wake_word_model, start)) is None:
-            return None
-        # The better model decides, and gives the question.
+        # A smaller model, when there is one, spares the better model most talk.
+        if self._speech.wake_word_model != self._speech.model:
+            start = samples[: int(_WAKE_SECONDS * SAMPLE_RATE)]
+            heard = self._text(self._speech.wake_word_model, start)
+            if after_wake_word(heard) is None:
+                return None
         return after_wake_word(self.text(samples))
 
     def text(self, samples: Any) -> str:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 np = pytest.importorskip("numpy")
@@ -11,6 +13,7 @@ from openjarvis.home.listening import (  # noqa: E402
     BLOCK,
     SAMPLE_RATE,
     Ear,
+    Recognizer,
     after_wake_word,
     is_yes,
 )
@@ -204,3 +207,19 @@ def test_confirmation_is_a_plain_question(monkeypatch):
     assert assistant.plain_question(prompt, "fr") == "Allumer « Garage » ?"
     other = "Allow execution of tool 'shell' with args {}?"
     assert assistant.plain_question(other, "fr") == other
+
+
+@pytest.mark.parametrize(
+    ("wake_model", "used"), [("base", ["base", "small"]), ("small", ["small"])]
+)
+def test_one_model_is_not_run_twice(monkeypatch, wake_model, used):
+    speech = SimpleNamespace(language="fr", model="small", wake_word_model=wake_model)
+    recognizer, seen = Recognizer(speech), []
+
+    def text(size, samples):
+        seen.append(size)
+        return "Jarvis, ça va ?"
+
+    monkeypatch.setattr(recognizer, "_text", text)
+    assert recognizer.called(np.zeros(SAMPLE_RATE, np.int16)) == "ça va ?"
+    assert seen == used
