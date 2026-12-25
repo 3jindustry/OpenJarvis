@@ -28,6 +28,8 @@ from openjarvis.home.voice import _TEXT, Voice, spoken  # noqa: E402
         ("Écoute, Jarvis. Ça va ?", "Ça va ?"),
         ("Jarvis.", ""),
         ("J'arvis, bonjour", "bonjour"),
+        ("J'arvie est-ce que ça va ?", "est-ce que ça va ?"),
+        ("J'arrive dans cinq minutes", None),
         ("On parlait hier soir de Jarvis dans le film", None),
         ("Le service est bon", None),
         ("", None),

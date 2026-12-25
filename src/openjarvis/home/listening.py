@@ -23,7 +23,7 @@ _WAKE_SECONDS = 3.0
 
 # How speech recognition writes the name, after removing accents and case.
 _WAKE = re.compile(
-    r"\b(?:d?jarvi(?:s|ss|sse|ce|x)?|charvis|jarviste|jervis|j arvis)\b[\s,.!?:;-]*"
+    r"\b(?:d?jarvi(?:s|ss|sse|ce|x|e)?|charvis|jarviste|jervis|j arvi[es]?)\b[\s,.!?:;-]*"
 )
 _YES = frozenset(
     {
@@ -146,8 +146,9 @@ class Recognizer:
         self._models: dict[str, Any] = {}
 
     def load(self) -> None:
-        self._model(self._speech.wake_word_model, threads=2)
+        # First, so that it keeps its threads when both names are the same model.
         self._model(self._speech.model)
+        self._model(self._speech.wake_word_model, threads=2)
 
     def _model(self, size: str, threads: int = 4) -> Any:
         if size not in self._models:
