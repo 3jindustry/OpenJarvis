@@ -415,7 +415,7 @@ def test_cli_chat_can_read_and_control_the_building(monkeypatch):
     monkeypatch.setattr(chat_cmd, "chat", fake)
     assert CliRunner().invoke(home_cmd.home, ["chat", "--voice"]).exit_code == 1
     assert seen["agent_name"] == "orchestrator"
-    assert seen["tools"] == "home_status,home_control"
+    assert seen["tools"] == "home_status,home_control,home_network"
     assert seen["voice_mode"] is True
 
 
@@ -436,3 +436,62 @@ def test_a_search_lists_lights_and_temperatures_before_the_rest():
         "switch.garage_floor",
         "update.garage",
     ]
+
+
+_NETWORK = {"options": ["connected", "disconnected", "upgrading"]}
+
+
+def test_the_network_is_summed_up_and_offline_equipment_is_a_problem():
+    from openjarvis.home.report import render_network
+
+    states = [
+        _state("binary_sensor.ping_a", "on"),
+        _state("binary_sensor.ping_b", "off"),
+        _state("sensor.speedtest_download", "52", unit_of_measurement="Mbit/s"),
+        _state("sensor.speedtest_upload", "5", unit_of_measurement="Mbit/s"),
+        _state("sensor.speedtest_ping", "20", unit_of_measurement="ms"),
+        _state("sensor.switch_state", "connected", **_NETWORK),
+        _state("sensor.wifi_state", "disconnected", friendly_name="Wifi", **_NETWORK),
+        _state("sensor.other", "disconnected"),
+        _state("device_tracker.tv", "home", source_type="router"),
+        _state("device_tracker.phone", "home", source_type="gps"),
+    ]
+    config = _config(internet=["binary_sensor.ping_a", "binary_sensor.ping_b"])
+    text = render_network(states, config)
+    assert "only partly" in text and "52 Mbit/s down" in text
+    assert "1 online, 1 offline" in text and "- Wifi: offline" in text
+    assert "connected to the network: 1" in text
+    problems = find_problems(states, config, NOW)
+    assert [problem.entity_id for problem in problems] == ["sensor.wifi_state"]
+    config = _config(ignore=["sensor.wifi_state"])
+    assert find_problems(states, config, NOW) == []
+
+
+def test_cameras_are_described_by_the_given_model(monkeypatch):
+    from openjarvis.tools.home_assistant import HomeCameraTool
+
+    cameras = [
+        _state("camera.yard", "recording", friendly_name="Yard"),
+        _state("camera.pool", "recording", friendly_name="Pool"),
+        _state("camera.broken", "unavailable", friendly_name="Broken"),
+    ]
+
+    def handler(request):
+        if request.url.path == "/api/states":
+            return httpx.Response(200, json=cameras)
+        if request.url.path.endswith("camera.pool"):
+            return httpx.Response(500)
+        return httpx.Response(
+            200, content=b"jpg", headers={"content-type": "image/jpeg"}
+        )
+
+    monkeypatch.setattr(
+        HomeAssistantClient, "from_credentials", classmethod(lambda c: _client(handler))
+    )
+    monkeypatch.setattr(
+        "openjarvis.tools.home_assistant._load_settings", HomeAssistantConfig
+    )
+    tool = HomeCameraTool(lambda picture, question: f"{picture.decode()} {question}")
+    result = tool.execute(question="a car?")
+    assert result.content == "Yard: jpg a car?\nPool: The camera gave no picture."
+    assert tool.execute(camera="yard", question="?").content == "Yard: jpg ?"

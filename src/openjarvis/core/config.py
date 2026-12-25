@@ -1142,6 +1142,8 @@ class HomeAssistantConfig:
     arrivals: List[HomeArrivalConfig] = field(default_factory=list)
     watch: List[str] = field(default_factory=list)  # extra entities, globs allowed
     ignore: List[str] = field(default_factory=list)  # never report these
+    # Connectivity sensors that show whether the internet works, such as pings.
+    internet: List[str] = field(default_factory=list)
     # Days to remember conversations, on this computer; 0 remembers nothing.
     memory_days: int = 0
     # Claude model for the conversation, used only after "jarvis home online".

@@ -221,7 +221,7 @@ def chat(ctx: click.Context, voice: bool, model: str | None) -> None:
         general_chat,
         model_name=model,
         agent_name="orchestrator",
-        tools="home_status,home_control",
+        tools="home_status,home_control,home_network",
         voice_mode=voice,
         skip_runtime_panel=True,
     )

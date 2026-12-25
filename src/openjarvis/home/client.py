@@ -103,6 +103,23 @@ class HomeAssistantClient:
             raise HomeAssistantError("Unexpected answer from Home Assistant.")
         return result
 
+    def camera_image(self, entity_id: str) -> bytes:
+        """Return one current picture. It is held in memory, never saved."""
+        if not valid_entity_id(entity_id) or not entity_id.startswith("camera."):
+            raise HomeAssistantError("Not a camera.")
+        try:
+            response = self._http.get(
+                f"/api/camera_proxy/{entity_id}", params={"width": 1280, "height": 720}
+            )
+        except httpx.HTTPError as exc:
+            raise HomeAssistantError(
+                f"The camera did not answer ({type(exc).__name__})."
+            ) from exc
+        kind = response.headers.get("content-type", "")
+        if response.status_code != 200 or not kind.startswith("image/"):
+            raise HomeAssistantError("The camera gave no picture.")
+        return response.content
+
     def call_service(
         self, domain: str, service: str, data: Optional[Dict[str, Any]] = None
     ) -> Any:

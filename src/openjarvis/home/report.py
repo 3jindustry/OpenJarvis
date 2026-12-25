@@ -32,6 +32,13 @@ _TEXT = {
         "problems": "{n} thing(s) to check:",
         "since": "since {when}",
         "rooms": "Temperatures: {low} to {high} °C ({n} thermostats).",
+        "internet_on": "Internet works.",
+        "internet_off": "Internet does not answer.",
+        "internet_part": "Internet answers only partly.",
+        "speed": "Last speed test: {down} down, {up} up, {ping} delay.",
+        "network": "Network equipment: {on} online, {off} offline.",
+        "clients": "Devices connected to the network: {n}.",
+        "no_network": "Home Assistant shows no network equipment.",
     },
     "fr": {
         "danger": "{name} : alarme",
@@ -42,6 +49,13 @@ _TEXT = {
         "problems": "{n} point(s) à vérifier :",
         "since": "depuis {when}",
         "rooms": "Températures : de {low} à {high} °C ({n} thermostats).",
+        "internet_on": "Internet fonctionne.",
+        "internet_off": "Internet ne répond pas.",
+        "internet_part": "Internet répond seulement en partie.",
+        "speed": "Dernier test : {down} en réception, {up} en envoi, délai {ping}.",
+        "network": "Équipements réseau : {on} en ligne, {off} hors ligne.",
+        "clients": "Appareils branchés au réseau : {n}.",
+        "no_network": "Home Assistant ne montre aucun équipement réseau.",
     },
 }
 
@@ -91,6 +105,15 @@ def _timestamp(value: Any) -> Optional[datetime]:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _is_network_equipment(state: Dict[str, Any]) -> bool:
+    """True for the connection state of a router, switch or access point."""
+    options = (state.get("attributes") or {}).get("options") or ()
+    return str(state.get("entity_id", "")).startswith("sensor.") and {
+        "connected",
+        "disconnected",
+    } <= set(options)
+
+
 def _matches(entity_id: str, patterns: Iterable[str]) -> bool:
     return any(fnmatchcase(entity_id, pattern) for pattern in patterns)
 
@@ -113,7 +136,12 @@ def find_problems(
         since = _timestamp(state.get("last_changed"))
         name = friendly_name(state)
 
-        if value == "unavailable":
+        if value == "disconnected" and _is_network_equipment(state):
+            minutes = (now - since).total_seconds() / 60 if since else float("inf")
+            if minutes >= config.offline_minutes:
+                message = words["offline"].format(name=name)
+                problems.append(Problem(entity_id, "offline", message, since))
+        elif value == "unavailable":
             watched = domain in _OFFLINE_DOMAINS or _matches(entity_id, config.watch)
             minutes = (now - since).total_seconds() / 60 if since else float("inf")
             if watched and minutes >= config.offline_minutes:
@@ -177,4 +205,54 @@ def render_report(
     return "\n".join(lines)
 
 
-__all__ = ["Problem", "find_problems", "friendly_name", "render_report", "text"]
+def render_network(states: List[Dict[str, Any]], config: Any) -> str:
+    """Return whether the internet and the network equipment work."""
+    words, lines = text(config.language), []
+    by_id = {str(state.get("entity_id", "")): state for state in states}
+    pings = [by_id[name].get("state") for name in config.internet if name in by_id]
+    if pings:
+        up = pings.count("on")
+        key = "on" if up == len(pings) else "part" if up else "off"
+        lines.append(words[f"internet_{key}"])
+    speed = {}
+    for key, name in (("down", "download"), ("up", "upload"), ("ping", "ping")):
+        state = by_id.get(f"sensor.speedtest_{name}", {})
+        if _number(state.get("state")) is not None:
+            unit = (state.get("attributes") or {}).get("unit_of_measurement") or ""
+            speed[key] = f"{state['state']} {unit}".strip()
+    if len(speed) == 3:
+        lines.append(words["speed"].format(**speed))
+    equipment = [
+        state
+        for state in states
+        if _is_network_equipment(state)
+        and not _matches(state["entity_id"], config.ignore)
+    ]
+    offline = [state for state in equipment if state.get("state") != "connected"]
+    if equipment:
+        on = len(equipment) - len(offline)
+        lines.append(words["network"].format(on=on, off=len(offline)))
+        for state in offline:
+            line = "- " + words["offline"].format(name=friendly_name(state))
+            if since := _timestamp(state.get("last_changed")):
+                when = since.astimezone().strftime("%Y-%m-%d %H:%M")
+                line += f" ({words['since'].format(when=when)})"
+            lines.append(line)
+    clients = sum(
+        state.get("state") == "home"
+        and (state.get("attributes") or {}).get("source_type") == "router"
+        for state in states
+    )
+    if clients:
+        lines.append(words["clients"].format(n=clients))
+    return "\n".join(lines) or words["no_network"]
+
+
+__all__ = [
+    "Problem",
+    "find_problems",
+    "friendly_name",
+    "render_network",
+    "render_report",
+    "text",
+]

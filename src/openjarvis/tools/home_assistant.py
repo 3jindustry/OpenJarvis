@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict
+from fnmatch import fnmatchcase
+from typing import Any, Callable, Dict
 
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
@@ -12,10 +13,11 @@ from openjarvis.home.client import (
     HomeAssistantError,
     valid_entity_id,
 )
-from openjarvis.home.report import friendly_name, render_report
+from openjarvis.home.report import friendly_name, render_network, render_report
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
 _MAX_RESULTS = 25
+_MAX_CAMERAS = 6
 # What people ask about, first. The rest (updates, signal strengths) comes last.
 _FIRST = ("light", "climate", "fan", "switch", "lock", "cover", "camera")
 
@@ -105,6 +107,106 @@ class HomeStatusTool(BaseTool):
         return ToolResult(tool_name="home_status", content=content, success=True)
 
 
+@ToolRegistry.register("home_network")
+class HomeNetworkTool(BaseTool):
+    """Report whether the internet and the network equipment work."""
+
+    tool_id = "home_network"
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="home_network",
+            description=(
+                "Check the internet connection, its last speed test, the network "
+                "equipment that is offline and the number of connected devices."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            category="home",
+            required_capabilities=["network:fetch"],
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            with HomeAssistantClient.from_credentials() as client:
+                content = render_network(client.states(), _load_settings())
+        except HomeAssistantError as exc:
+            return ToolResult(tool_name="home_network", content=str(exc), success=False)
+        return ToolResult(tool_name="home_network", content=content, success=True)
+
+
+class HomeCameraTool(BaseTool):
+    """Look at the cameras through a model that runs on this computer.
+
+    Not registered: it needs *describe*, which must be a local model, because the
+    pictures show people.
+    """
+
+    tool_id = "home_camera"
+
+    def __init__(self, describe: Callable[[bytes, str], str]) -> None:
+        self._describe = describe
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="home_camera",
+            description=(
+                "Look at the live pictures of the cameras and say what is visible, "
+                "for example whether someone or a car is outside. Without a camera "
+                "name, looks at all of them."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "camera": {
+                        "type": "string",
+                        "description": "Part of a camera name.",
+                    },
+                    "question": {
+                        "type": "string",
+                        "description": "What to look for in the pictures.",
+                    },
+                },
+                "required": ["question"],
+                "additionalProperties": False,
+            },
+            category="home",
+            required_capabilities=["network:fetch"],
+            timeout_seconds=90.0,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        search = str(params.get("camera") or "").strip().casefold()
+        question = str(params.get("question") or "")
+        ignored, seen = _load_settings().ignore, []
+        try:
+            with HomeAssistantClient.from_credentials() as client:
+                cameras = [
+                    state
+                    for state in client.states()
+                    if str(state.get("entity_id", "")).startswith("camera.")
+                    and state.get("state") != "unavailable"
+                    and not any(fnmatchcase(state["entity_id"], i) for i in ignored)
+                ]
+                named = [c for c in cameras if search in friendly_name(c).casefold()]
+                for camera in (named or cameras)[:_MAX_CAMERAS]:
+                    try:
+                        picture = client.camera_image(camera["entity_id"])
+                        what = self._describe(picture, question)
+                    except HomeAssistantError as exc:
+                        what = str(exc)
+                    seen.append(f"{friendly_name(camera)}: {what}")
+        except HomeAssistantError as exc:
+            return ToolResult(tool_name="home_camera", content=str(exc), success=False)
+        content = "\n".join(seen) or "No camera is available."
+        return ToolResult(tool_name="home_camera", content=content, success=bool(seen))
+
+
 @ToolRegistry.register("home_control")
 class HomeControlTool(BaseTool):
     """Change one device, after the user confirms."""
@@ -177,4 +279,4 @@ class HomeControlTool(BaseTool):
         return ToolResult(tool_name="home_control", content=message, success=False)
 
 
-__all__ = ["HomeControlTool", "HomeStatusTool"]
+__all__ = ["HomeCameraTool", "HomeControlTool", "HomeNetworkTool", "HomeStatusTool"]

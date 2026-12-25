@@ -112,6 +112,23 @@ Jarvis asks once who is talking, then uses that name. After an answer that ends 
 question, it keeps listening, so there is no need to say "Jarvis" again. Describe the
 tone you want in `default_system_prompt` under `[agent]`.
 
+### Network and cameras
+
+Jarvis reads what Home Assistant already shows, so it needs no other password. With the
+UniFi integration, for example, it can say which access point is offline, and an access
+point or switch that stays offline is also reported by the monitoring. List the
+connectivity sensors that prove the internet works:
+
+```toml
+[tools.home_assistant]
+internet = ["binary_sensor.8_8_8_8", "binary_sensor.1_1_1_1"]
+```
+
+Ask "is someone outside?" and Jarvis looks at one current picture from each camera, with
+the local model, which must accept images. Pictures are held in memory, never saved or
+sent, and people are not identified. A small model can miss something, above all at night:
+do not rely on it for security.
+
 ### Memory
 
 Off by default. To remember people and conversations between restarts:

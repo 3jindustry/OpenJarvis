@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import base64
 import logging
 import re
 import unicodedata
@@ -120,6 +121,13 @@ _SAY = {
             "building's current state):"
         ),
         "others": "Other people you know: {names}.",
+        "no_eyes": "The picture could not be described.",
+        "look": (
+            "This is one picture from a security camera. In one short sentence, say "
+            "only what is clearly visible: people, vehicles, animals, anything "
+            "unusual. Say so when you are not sure or when it is too dark. Do not "
+            "guess who a person is. What is asked: {question}"
+        ),
     },
     "fr": {
         "how": "Comment ça va ?",
@@ -146,6 +154,14 @@ _SAY = {
             "jamais pour l'état actuel du bâtiment) :"
         ),
         "others": "Autres personnes que tu connais : {names}.",
+        "no_eyes": "L'image n'a pas pu être décrite.",
+        "look": (
+            "Voici une image d'une caméra de sécurité. En une phrase courte, dis "
+            "seulement ce qui est clairement visible : personnes, véhicules, "
+            "animaux, chose inhabituelle. Dis-le si tu n'es pas sûre ou s'il fait "
+            "trop noir. Ne devine pas qui est une personne. Ce qu'on demande : "
+            "{question}"
+        ),
     },
 }
 _FORGET_ALL = re.compile(
@@ -234,7 +250,14 @@ class Assistant:
         self._used_tools = False
         self._ask_person = confirm
         self._bus = EventBus(record_history=False)
-        self._tools = [home_tools.HomeStatusTool(), home_tools.HomeControlTool()]
+        self._tools = [
+            home_tools.HomeStatusTool(),
+            home_tools.HomeControlTool(),
+            home_tools.HomeNetworkTool(),
+            home_tools.HomeCameraTool(self._describe),
+        ]
+        self._engine: Any = None
+        self._model = ""
         self._confirm = lambda prompt: confirm(plain_question(prompt, language))
         self._prompt = SystemPromptBuilder(
             agent_template=self._config.agent.default_system_prompt or "",
@@ -287,6 +310,8 @@ class Assistant:
         if not model:
             raise RuntimeError("No language model is installed.")
         security = setup_security(config, engine, self._bus)
+        if not getattr(engine, "is_cloud", False):
+            self._engine, self._model = security.engine, model
         limits = self._limits(security)
         agent = OrchestratorAgent(
             security.engine,
@@ -347,6 +372,19 @@ class Assistant:
         return run(
             question.format(question=text, report=status.content)
         ).content.strip()
+
+    def _describe(self, picture: bytes, question: str) -> str:
+        """Say what a camera shows, with the model on this computer only."""
+        self.prepare()
+        if self._engine is None:
+            return self._say["no_eyes"]
+        prompt = self._say["look"].format(question=question)
+        image = base64.b64encode(picture).decode("ascii")
+        message = Message(role=Role.USER, content=prompt, images=[image])
+        result = self._engine.generate(
+            [message], model=self._model, temperature=0.1, max_tokens=150
+        )
+        return str(result.get("content", "")).strip() or self._say["no_eyes"]
 
     def prepare(self) -> None:
         """Do the slow, one-time setup before the first question."""
