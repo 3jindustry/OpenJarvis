@@ -158,6 +158,23 @@ The code covers Jarvis only: the Home Assistant app and wall switches still work
 someone who can use your computer account can edit or delete these files. Lock your
 session when you leave.
 
+### Search the web
+
+Off by default. To let Jarvis look up what it does not know, for free and without a key:
+
+```toml
+[tools.home_assistant]
+web_search = true
+place = "Québec, Canada"    # the town, for "near here"
+```
+
+Then ask "what restaurants are open near here?" or "look up...". Shops and restaurants
+come from OpenStreetMap, which is asked for one kind of place around a rounded position;
+hours are often missing there. Other questions go to You.com, or to DuckDuckGo when its
+free limit is reached, with the town. Only the question is sent: no name, no memory, no
+building status. The pages are read by the local model without any tool, so a page cannot
+make Jarvis act. The weather comes from Home Assistant's own forecast.
+
 ### Memory
 
 Off by default. To remember people and conversations between restarts:

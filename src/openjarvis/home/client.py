@@ -103,6 +103,14 @@ class HomeAssistantClient:
             raise HomeAssistantError("Unexpected answer from Home Assistant.")
         return result
 
+    def location(self) -> tuple[float, float]:
+        """Return the latitude and longitude of the building."""
+        result = self._request("GET", "/api/config")
+        try:
+            return float(result["latitude"]), float(result["longitude"])
+        except (KeyError, TypeError, ValueError):
+            raise HomeAssistantError("The building's position is not set.") from None
+
     def camera_image(self, entity_id: str) -> bytes:
         """Return one current picture. It is held in memory, never saved."""
         if not valid_entity_id(entity_id) or not entity_id.startswith("camera."):
@@ -129,6 +137,21 @@ class HomeAssistantClient:
         return self._request(
             "POST", f"/api/services/{domain}/{service}", json=data or {}
         )
+
+    def ask_service(
+        self, domain: str, service: str, data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Run an action that only answers a question, and return its answer."""
+        if not _NAME.fullmatch(domain) or not _NAME.fullmatch(service):
+            raise HomeAssistantError("Invalid Home Assistant action name.")
+        result = self._request(
+            "POST",
+            f"/api/services/{domain}/{service}",
+            params={"return_response": ""},
+            json=data,
+        )
+        answer = result.get("service_response") if isinstance(result, dict) else None
+        return answer if isinstance(answer, dict) else {}
 
     def notify(
         self, service: str, title: str, message: str, data: Optional[Dict] = None

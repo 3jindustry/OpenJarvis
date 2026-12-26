@@ -1146,6 +1146,9 @@ class HomeAssistantConfig:
     require_code: bool = False
     # Connectivity sensors that show whether the internet works, such as pings.
     internet: List[str] = field(default_factory=list)
+    # Let Jarvis search the web. The question goes to a search engine, with the place.
+    web_search: bool = False
+    place: str = ""  # the town for "near here", e.g. "Québec, Canada"
     # Days to remember conversations, on this computer; 0 remembers nothing.
     memory_days: int = 0
     # Claude model for the conversation, used only after "jarvis home online".

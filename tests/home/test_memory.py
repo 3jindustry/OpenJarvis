@@ -275,3 +275,82 @@ def test_a_conversation_gets_no_tools_unless_it_claims_a_state(talk):
     assert ask_local([], "Tu fais quoi ?").startswith("Je m'occupe")
     assert runs == []
     assert ask_local([], "Tu fais quoi ?") == "Vérifié."
+
+
+@pytest.fixture
+def web(talk, monkeypatch):
+    from openjarvis.core.types import ToolResult
+    from openjarvis.tools import web_search
+
+    make, *_ = talk
+    jarvis, queries, prompts = make(), [], []
+    settings = jarvis._config.tools.home_assistant
+    settings.web_search, settings.place = True, "Laval, Québec"
+    said = {"answer": "Chez Rose est ouvert jusqu'à 21 h."}
+
+    def execute(self, query):
+        queries.append(query)
+        return ToolResult(tool_name="web_search", content="### Rose", success=True)
+
+    def generate(self, messages, **_):
+        prompts.append(messages[0].content)
+        return {"content": said["answer"]}
+
+    monkeypatch.setattr(web_search.WebSearchTool, "execute", execute)
+    jarvis._engine = type("Engine", (), {"generate": generate})()
+    jarvis._model, jarvis._agent = "m", object()
+    ask = Assistant._ask_local.__get__(jarvis)
+    return jarvis, (lambda text: ask([], text)), queries, prompts, said
+
+
+def test_open_restaurants_are_searched_on_the_web(web):
+    jarvis, ask, queries, prompts, _ = web
+    jarvis.ask("Moi c'est Daniel")
+    jarvis.ask("Mon chien s'appelle Rex")
+    assert "Rose" in ask("C'est quoi les restaurants ouverts autour ?")
+    assert queries == ["C'est quoi les restaurants ouverts autour ? Laval, Québec"]
+    assert "### Rose" in prompts[-1] and jarvis._used_tools
+    ask("Et le moins cher ?")
+    assert "restaurants" in queries[-1] and "moins cher" in queries[-1]
+
+
+def test_the_web_is_searched_when_the_model_does_not_know(web):
+    _, ask, queries, _, said = web
+    said["answer"] = "Je n'ai pas accès à cette information."
+    ask("Qui a gagné les élections ?")
+    assert len(queries) == 1
+    ask("Je suis pas mal fatigué")
+    assert len(queries) == 1
+
+
+def test_no_web_search_unless_it_is_turned_on(web):
+    jarvis, ask, queries, _, said = web
+    jarvis._config.tools.home_assistant.web_search = False
+    said["answer"] = "Je ne peux pas chercher."
+    ask("Cherche un restaurant")
+    assert queries == []
+    assert not jarvis._about_web("Est-ce qu'internet marche ?")
+
+
+def test_places_nearby_are_said_without_a_model(web, monkeypatch):
+    from openjarvis.home import assistant as module
+
+    _, ask, queries, prompts, _ = web
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def location(self):
+            return 45.0, -73.0
+
+    monkeypatch.setattr(
+        module.HomeAssistantClient, "from_credentials", classmethod(lambda c: Client())
+    )
+    place = {"tags": {"name": "Rose", "opening_hours": "24/7"}}
+    monkeypatch.setattr(module.places, "find", lambda kind, here: [place])
+    assert "Rose, ouvert 24 heures" in ask("Quels restaurants sont ouverts autour ?")
+    assert queries == [] and prompts == []
