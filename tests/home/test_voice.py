@@ -8,7 +8,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
-from openjarvis.home import assistant, changes  # noqa: E402
+from openjarvis.home import assistant, changes, listening  # noqa: E402
 from openjarvis.home.listening import (  # noqa: E402
     BLOCK,
     Ear,
@@ -323,3 +323,15 @@ def test_a_model_that_is_still_starting_is_tried_again():
     assert voice.prepare() is False
     voice._assistant.prepare = lambda: None
     assert voice.prepare() is True
+
+
+def test_an_unexpected_speech_model_is_not_unpacked(tmp_path, monkeypatch):
+    monkeypatch.setattr(listening, "get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        listening.urllib.request,
+        "urlretrieve",
+        lambda url, path: path.write_bytes(b"something else"),
+    )
+    with pytest.raises(OSError, match="not the expected one"):
+        listening.parakeet_folder()
+    assert list((tmp_path / "models").iterdir()) == []

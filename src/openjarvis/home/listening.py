@@ -6,6 +6,7 @@ disk or sent anywhere, and words not addressed to Jarvis are not logged.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -48,6 +49,7 @@ _PARAKEET_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
     f"{_PARAKEET_FOLDER}.tar.bz2"
 )
+_PARAKEET_SHA256 = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"
 _CHOICE_FILE = "home_microphone.json"
 
 # How speech recognition writes the name, after removing accents and case.
@@ -346,6 +348,10 @@ def parakeet_folder() -> Path:
         with tempfile.TemporaryDirectory(dir=models) as temporary:
             archive = Path(temporary) / "model.tar.bz2"
             urllib.request.urlretrieve(_PARAKEET_URL, archive)  # noqa: S310
+            with archive.open("rb") as file:
+                found = hashlib.file_digest(file, "sha256").hexdigest()
+            if found != _PARAKEET_SHA256:
+                raise OSError("The speech model's file is not the expected one.")
             with tarfile.open(archive) as packed:
                 packed.extractall(temporary, filter="data")
             (Path(temporary) / _PARAKEET_FOLDER).rename(folder)
