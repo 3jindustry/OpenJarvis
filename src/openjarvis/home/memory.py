@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from openjarvis.home.names import sounds
 from openjarvis.security.file_utils import secure_write_text
 
 logger = logging.getLogger(__name__)
@@ -47,14 +48,29 @@ _NOT_A_NAME = frozenset(
     "what why how who thanks".split()
 )
 _KEEP = re.compile(
-    r"^(?:souviens[- ]toi|rappelle[- ]toi|retiens|note|n['’]oublie pas|remember"
-    r"|don['’]t forget) (?:bien )?(?:que|qu['’]|that) ?(?P<fact>.+)",
+    r"^(?:(?:oui|non|ok|bon|hey|jarvis|je veux|j['’]aimerais|il faut|faut|peux[- ]tu"
+    r"|tu peux|tu dois|essaie de|que tu|te|ça|please|i want you to)[\s,]+)*"
+    r"(?:souviens[- ]toi|(?:te )?souviennes?|souvenir|rappelle[- ]toi"
+    r"|retien(?:s|nes?)|retenir|appren(?:ds|dre|nes?)|mémorise[rs]?"
+    r"|(?:garde|mets)(?: ça)? (?:en|dans ta) mémoire|note|n['’]oublie pas"
+    r"|remember|learn|don['’]t forget)"
+    r"(?: (?:bien|ça|ceci))*[\s,:]*(?:que |qu['’]|that |[:,] ?)(?P<fact>.+)",
     re.IGNORECASE,
 )
 _ABOUT_SOMEONE = re.compile(
-    r"\bs['’]appellent? |\bj['’](?:aime|adore|habite)\b|\bje (?:préfère|déteste"
+    r"\bs['’]appelle(?:nt)? |\bj['’](?:aime|adore|habite)\b|\bje (?:préfère|déteste"
     r"|travaille|suis (?:allergique|né))|\bm(?:a fête|on anniversaire)\b"
+    r"|\b(?:mon|ma|mes|notre|nos)\b[^?]{2,40}?(?:\b(?:est|sont|a|ont|aime|travaille"
+    r"|habite|fait|vient)\b|\bc['’]est\b)"
+    r"|\bj['’]ai (?:un|une|deux|trois|quatre|cinq|six|des|\d+)\b"
+    r"|\bje (?:suis (?:un|une|le|la|propriétaire|marié|né)|m['’]occupe|possède|gère)\b"
     r"|\bis called |\bI (?:like|love|hate|prefer|live|work)\b|\bmy birthday\b",
+    re.IGNORECASE,
+)
+# "Non, la salle mécanique est au sous-sol": Jarvis is being corrected.
+_CORRECTION = re.compile(
+    r"^(?:non|tu te trompes|c['’]est pas ça|no|you are wrong)[\s,.]+"
+    r"(?P<fact>(?:\S+\s+){3,}\S+)",
     re.IGNORECASE,
 )
 _QUESTION = re.compile(
@@ -167,6 +183,27 @@ class Memory:
         self._save(data, now)
         return name, False
 
+    def set_sound(self, name: str, sound: str, now: datetime) -> None:
+        """Keep how to say this name aloud."""
+        data = self._load()
+        if name in data["people"]:
+            data["people"][name]["sound"] = sound
+            self._save(data, now)
+
+    def sounds(self) -> Dict[str, str]:
+        """How to say each known name aloud."""
+        return {
+            name: person.get("sound") or sounds(name)[0]
+            for name, person in self._load()["people"].items()
+        }
+
+    def last_speaker(self, since: datetime) -> str:
+        """Who Jarvis talked with last, unless that was before *since*."""
+        talks = self._load()["talks"]
+        if talks and talks[-1]["at"] >= since.isoformat():
+            return talks[-1]["with"]
+        return ""
+
     def forget(self, name: Optional[str] = None) -> None:
         """Forget one person, or everything."""
         if name is None:
@@ -184,9 +221,13 @@ class Memory:
     def keep_fact(self, name: str, text: str, now: datetime) -> bool:
         """Keep a sentence worth remembering. True when it was asked for."""
         asked = _KEEP.search(text.strip())
-        if not asked and (_QUESTION.search(text) or not _ABOUT_SOMEONE.search(text)):
+        corrected = _CORRECTION.search(text.strip())
+        if not asked and (
+            _QUESTION.search(text) or not (corrected or _ABOUT_SOMEONE.search(text))
+        ):
             return False
-        fact = (asked.group("fact") if asked else text).strip()[:_MAX_CHARS]
+        said = asked or corrected
+        fact = (said.group("fact") if said else text).strip()[:_MAX_CHARS]
         data = self._load()
         if name in data["people"]:
             facts = data["people"][name]["facts"]

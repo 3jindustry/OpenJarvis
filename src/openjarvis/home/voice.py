@@ -292,13 +292,17 @@ class Voice:
             if self._bubble.dismissed:
                 continue
             self._bubble.show("on", answer, question)
-            self._mouth.say(answer)
+            self._mouth.say(self._aloud(answer))
             if not answer.rstrip().endswith("?"):
                 break
             reply = self._listen()
             called = after_wake_word(reply)
             question = reply if called is None else called
         self._bubble.hide(6)
+
+    def _aloud(self, text: str) -> str:
+        change = getattr(self._assistant, "aloud", None)
+        return change(text) if change else text
 
     def _answer(self, question: str) -> str:
         self._bubble.show("waiting", self._words["thinking"], question)

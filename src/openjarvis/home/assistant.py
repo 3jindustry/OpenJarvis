@@ -15,7 +15,9 @@ from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role
 from openjarvis.home.changes import change_question
 from openjarvis.home.code import approve, required
+from openjarvis.home.listening import is_yes
 from openjarvis.home.memory import FILE_NAME, Memory, asks_to_remember, introduction
+from openjarvis.home.names import aloud, is_no, says_name_badly, sounds
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,24 @@ _MAX_HISTORY = 12
 _NEEDS_CHECK = re.compile(
     r"\d\s*(?:°|degr)|ch[âa]teau|b[âa]timent|building|chauffage|heating|thermostat"
     r"|cam[ée]ra",
+    re.IGNORECASE,
+)
+# Only then may a conversation read the building. Without accents.
+_BUILDING = re.compile(
+    r"\b(?:lumiere|allum|etein|eteign|ferme|ouvr|ouvert|temperature|degre|chauff"
+    r"|thermostat|chaud|froid|frette|camera|internet|wi-?fi|reseau|chateau|batiment"
+    r"|garage|salle|dehors|cour\b|porte|serrure|capteur|sensor|interrupteur"
+    r"|ventilateur|volet|alarme|batterie|appareil|branche|connecte|deconnecte|en ligne"
+    r"|hors ligne|panne|probleme|statut|etat\b|rapport|compte rendu|quelqu.un|unite"
+    r"|chambre|cuisine|salon|baisse|monte|regle\b|tout (?:est|va|marche)|anormal"
+    r"|light|heat|door|yard|outside|network|device|status|building|turn o|everything"
+    r"|someone|cold|warm|problem)"
+)
+# A state that only the tools can tell.
+_CLAIM = re.compile(
+    r"\d\s*(?:°|degr)|\b(?:est|sont|reste|is|are)\b[^.?!]{0,20}\b(?:allumée?s?"
+    r"|éteinte?s?|ouverte?s?|fermée?s?|hors ligne|déconnectée?s?|offline)\b"
+    r"|\bje (?:vais|viens) (?:d['’]|de l['’]|l['’])?(?:allumer|éteindre|fermer|ouvrir)",
     re.IGNORECASE,
 )
 _CHECKED = {
@@ -99,6 +119,14 @@ _SAY = {
             "building's current state):"
         ),
         "others": "Other people you know: {names}.",
+        "just_talk": (
+            "This is a conversation, not a question about the building: answer what "
+            "the person says and do not mention devices or their state. When you are "
+            "corrected, admit it simply."
+        ),
+        "say_name": "Oh, sorry! Is this better: {name}?",
+        "said_well": "Great, I will remember it.",
+        "cannot_say": "I cannot get it right yet, sorry.",
         "no_eyes": "The picture could not be described.",
         "look": (
             "This is one picture from a security camera. In one short sentence, say "
@@ -133,6 +161,14 @@ _SAY = {
             "jamais pour l'état actuel du bâtiment) :"
         ),
         "others": "Autres personnes que tu connais : {names}.",
+        "just_talk": (
+            "Ceci est une conversation, pas une question sur le bâtiment : réponds à "
+            "ce que la personne dit, sans parler des appareils ni de leur état. Si "
+            "elle te corrige, reconnais-le simplement."
+        ),
+        "say_name": "Oh, pardon ! Est-ce que c'est mieux comme ça : {name} ?",
+        "said_well": "Parfait, je m'en souviens.",
+        "cannot_say": "Je n'y arrive pas encore, désolée.",
         "no_eyes": "L'image n'a pas pu être décrite.",
         "look": (
             "Voici une image d'une caméra de sécurité. En une phrase courte, dis "
@@ -152,6 +188,7 @@ _WHAT_IS_KEPT = re.compile(
 )
 # After this silence, someone else may be talking.
 _SAME_PERSON = timedelta(minutes=60)
+_NO_MORE = ""  # every way to say the name was tried
 
 
 def _plain(text: str) -> str:
@@ -207,10 +244,12 @@ class Assistant:
         self._memory.expire(clock())
         self._clock = clock
         self._last: Optional[datetime] = None
-        self._speaker = ""  # "" until they say who they are
+        # "" until they say who they are. A restart does not end a conversation.
+        self._speaker = self._memory.last_speaker(clock() - _SAME_PERSON)
         self._asked = False  # who is speaking, once for each conversation
         self._expects_name = False  # the next words may be a bare name
         self._used_tools = False
+        self._names_to_try: List[str] = []  # while someone corrects how it is said
         # With a code, its window is the confirmation.
         self._ask_person = lambda text: approve(text) if required() else confirm(text)
         self._bus = EventBus(record_history=False)
@@ -316,6 +355,10 @@ class Assistant:
         from openjarvis.agents._stubs import AgentContext
 
         self._set_up()
+        if self._engine is not None and not self._about_building(history, text):
+            answer = self._chat(history, text)
+            if answer and not _CLAIM.search(answer):
+                return answer
 
         def run(question: str) -> Any:
             context = AgentContext()
@@ -340,6 +383,55 @@ class Assistant:
         return run(
             question.format(question=text, report=status.content)
         ).content.strip()
+
+    @staticmethod
+    def _about_building(history: List[Message], text: str) -> bool:
+        said = [text]
+        if len(text.split()) <= 6:  # "Et dans l'autre ?" follows the last question
+            said += [m.content for m in history if m.role == Role.USER][-1:]
+        return any(_BUILDING.search(_plain(words)) for words in said)
+
+    def _chat(self, history: List[Message], text: str) -> str:
+        """Just talk: without the tools, a small model stays on the subject."""
+        system = "\n\n".join(
+            [self._prompt.build(), self._context(text), self._say["just_talk"]]
+        )
+        messages = [
+            Message(role=Role.SYSTEM, content=system),
+            *history,
+            Message(role=Role.USER, content=text),
+        ]
+        result = self._engine.generate(messages, model=self._model, max_tokens=300)
+        return str(result.get("content", "")).strip()
+
+    def aloud(self, text: str) -> str:
+        """Return *text* with the names spelled for the voice."""
+        if self._config.tools.home_assistant.language != "fr":
+            return text
+        return aloud(text, {"Jarvis": "Djarvisse", **self._memory.sounds()})
+
+    def _about_name(self, text: str, now: datetime) -> Optional[str]:
+        """Try other ways to say the person's name, until one is right."""
+        name, say = self._speaker, self._say
+        if not name:
+            return None
+        if says_name_badly(text):
+            current = self._memory.sounds().get(name)
+            self._names_to_try = [s for s in sounds(name) if s != current]
+        elif not self._names_to_try:
+            return None
+        elif not is_no(text):
+            self._names_to_try = []
+            return say["said_well"] if is_yes(text) else None
+        elif self._names_to_try == [_NO_MORE]:
+            self._names_to_try = []
+            return say["cannot_say"]
+        if not self._names_to_try:
+            return say["cannot_say"]
+        self._memory.set_sound(name, self._names_to_try.pop(0), now)
+        # Something must be left, so that the answer to the last try is heard.
+        self._names_to_try = self._names_to_try or [_NO_MORE]
+        return say["say_name"].format(name=name)
 
     def _describe(self, picture: bytes, question: str) -> str:
         """Say what a camera shows, with the model on this computer only."""
@@ -502,7 +594,7 @@ class Assistant:
             if len(introduced[1].split()) < 3:
                 answer = self._say["back" if known else "new"]
                 return answer.format(name=self._speaker)
-        special = self._about_memory(text)
+        special = self._about_name(text, now) or self._about_memory(text)
         return self._converse(text, now) if special is None else special
 
     def _remember_turn(self, text: str, answer: str) -> None:

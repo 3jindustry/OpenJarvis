@@ -7,6 +7,7 @@ import pytest
 from openjarvis.home import online
 from openjarvis.home.assistant import Assistant
 from openjarvis.home.memory import FILE_NAME, Memory, introduction
+from openjarvis.home.names import says_name_badly, sounds
 
 NOW = datetime(2026, 1, 10, 9, 0)
 
@@ -177,3 +178,100 @@ def test_a_new_greeting_or_a_question_about_oneself_asks_the_name_again(talk):
     assert jarvis.ask("Qu'est-ce que tu sais sur moi ?") == "À qui je parle ?"
     assert len(answers) == 1  # a model would make something up
     assert jarvis.ask("Daniel").startswith("Enchantée")
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("Souviens-toi que j'ai deux chiens.", "j'ai deux chiens."),
+        ("Peux-tu te souvenir que j'ai deux chiens ?", "j'ai deux chiens ?"),
+        ("Je veux que tu te souviennes que la clé est ici", "la clé est ici"),
+        ("J'aimerais que tu retiennes que c'est lundi", "c'est lundi"),
+        ("Oui, souviens-toi que c'est lundi", "c'est lundi"),
+        ("Apprends que le ménage est le lundi.", "le ménage est le lundi."),
+        ("Mon chien s'appelle Rex.", "Mon chien s'appelle Rex."),
+        ("J'ai deux chiens.", "J'ai deux chiens."),
+        ("Ma blonde, c'est Julie.", "Ma blonde, c'est Julie."),
+        ("Non, la pompe est au sous-sol.", "la pompe est au sous-sol."),
+        ("Allume ma lumière", None),
+        ("Est-ce que mon chien est dehors ?", None),
+        ("Non merci", None),
+        ("Il fait beau aujourd'hui", None),
+    ],
+)
+def test_what_is_learned(tmp_path, said, kept):
+    memory = Memory(tmp_path / FILE_NAME, 90)
+    memory.meet("Marie", NOW)
+    memory.keep_fact("Marie", said, NOW)
+    assert [fact["text"] for fact in memory.facts("Marie")] == ([kept] if kept else [])
+
+
+def test_a_badly_said_name_is_tried_differently_until_a_yes(talk):
+    make, _, answers, _ = talk
+    jarvis = make()
+    jarvis.ask("Moi c'est Jordan")
+    assert jarvis.aloud("Salut Jordan !") == "Salut Djordane !"
+    assert "mieux" in jarvis.ask("Tu prononces mal mon nom")
+    assert jarvis.aloud("Jordan") == "Jordane"
+    assert "mieux" in jarvis.ask("Non, pas encore")
+    assert jarvis.aloud("Jordan") == "Djordan"
+    assert jarvis.ask("Oui") == "Parfait, je m'en souviens."
+    assert make().aloud("Jordan, ici Jarvis") == "Djordan, ici Djarvisse"
+    assert answers == []  # never left to the language model
+
+
+def test_every_way_was_tried(talk):
+    make, *_ = talk
+    jarvis = make()
+    jarvis.ask("Moi c'est Marie")
+    assert sounds("Marie") == ["Marie"]
+    assert "désolée" in jarvis.ask("Mon nom est mal prononcé")
+    assert not says_name_badly("Tu prononces bien le français")
+    jarvis.ask("Moi c'est Edith")
+    assert "mieux" in jarvis.ask("Tu prononces mal mon nom")
+    assert "désolée" in jarvis.ask("Non")
+
+
+def test_a_restart_does_not_forget_who_is_talking(talk):
+    make, clock, *_ = talk
+    jarvis = make()
+    jarvis.ask("Moi c'est Daniel")
+    jarvis.ask("Ça va bien, toi ?")
+    clock[0] += timedelta(minutes=5)
+    assert make()._speaker == "Daniel"
+    clock[0] += timedelta(hours=2)
+    assert make()._speaker == ""
+
+
+def test_only_questions_about_the_building_read_it(talk):
+    from openjarvis.core.types import Message, Role
+
+    make, *_ = talk
+    about = make()._about_building
+    assert about([], "Est-ce que tout est correct ?")
+    assert about([], "Y fait-tu frette dans l'atelier ?")
+    assert not about([], "Elle est bonne, ta blague")
+    assert not about([], "Mon garçon commence l'école lundi")
+    before = [Message(role=Role.USER, content="Quelle température au garage ?")]
+    assert about(before, "Et dans l'autre ?")
+
+
+def test_a_conversation_gets_no_tools_unless_it_claims_a_state(talk):
+    make, *_ = talk
+    jarvis = make()
+    said = ["Je m'occupe du château, et toi ?", "La lumière est allumée."]
+    jarvis._engine = type(
+        "Engine", (), {"generate": lambda self, *_, **__: {"content": said.pop(0)}}
+    )()
+    jarvis._model, jarvis._agent, runs = "m", None, []
+
+    class Agent:
+        def run(self, question, context):
+            runs.append(question)
+            return type("R", (), {"content": "Vérifié.", "tool_results": [1]})()
+
+    jarvis._agent = Agent()
+    ask_local = Assistant._ask_local.__get__(jarvis)
+    assert ask_local([], "Tu fais quoi ?").startswith("Je m'occupe")
+    assert runs == []
+    assert ask_local([], "Tu fais quoi ?") == "Vérifié."
