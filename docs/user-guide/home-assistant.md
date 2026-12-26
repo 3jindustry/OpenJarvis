@@ -102,8 +102,8 @@ still needs a spoken or clicked yes. For French, in `config.toml`:
 ```toml
 [speech]
 language = "fr"
-model = "large-v3-turbo"        # understands Québec French far better than "small"
-wake_word_model = "parakeet"    # quickly finds "Jarvis"; downloads 490 MB once
+model = "parakeet"      # downloads 490 MB once; fast without a graphics card
+wake_word_model = "parakeet"
 device = "cpu"          # leaves the graphics card to the language model
 compute_type = "int8"
 voice_id = "ff_siwis"
@@ -111,7 +111,8 @@ voice_id = "ff_siwis"
 
 If Jarvis misses its name, choose "Test my voice" in the menu: you read five sentences,
 every microphone listens at once, and Jarvis keeps the best one. The sound is not saved.
-To choose it yourself, put part of its name in `microphone` under `[speech]`.
+"large-v3-turbo" is a little more accurate for questions, but can take several seconds.
+To choose the microphone yourself, put part of its name in `microphone` under `[speech]`.
 
 The language model stays loaded while the microphone is open, except during a
 full-screen game. A loud television can still hide the name.
