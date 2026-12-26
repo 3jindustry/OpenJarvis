@@ -61,6 +61,15 @@ _NO_IDEA = re.compile(
 )
 # About the person: never sent out only because the model has no answer.
 _PERSONAL = re.compile(r"\b(?:je|j|mon|ma|mes|notre|nos|i|my|our)\b")
+_ORDER = re.compile(
+    r"\b(?:mets?|mettre|monte[rz]?|baisse[rz]?|regle[rz]?|change[rz]?|allume[rz]?"
+    r"|ferme[rz]?|ouvre|ouvrir|etein[st]?|eteindre|set|turn|raise|lower|switch)\b"
+)
+_LOOK = re.compile(r"\bcameras?\b")
+_CAMERA_STATE = re.compile(
+    r"\b(?:marche|fonctionne|connecte|deconnecte|hors ligne|en ligne|brise|combien"
+    r"|work|offline|online|how many)"
+)
 # Besides measurements: the rest, such as a tracker or an update, says nothing.
 _IN_A_ROOM = {"climate", "light", "switch", "fan", "lock", "cover", "binary_sensor"}
 _NETWORK = re.compile(r"\b(?:unifi|ubiquiti|routeur|router|wi-?fi|access point)\b")
@@ -463,6 +472,12 @@ class Assistant:
                 context.conversation.add(message)
             return self._agent.run(question, context=context)
 
+        if not _ORDER.search(_plain(text)) and (facts := self._read_first(text)):
+            self._used_tools = True
+            checked = _CHECKED.get(
+                self._config.tools.home_assistant.language, _CHECKED["en"]
+            )
+            return run(checked.format(question=text, report=facts)).content.strip()
         question = text
         before = [m.content for m in history if m.role == Role.USER][-1:]
         if before and len(text.split()) <= 8 and _FOLLOWS.search(_plain(text)):
@@ -509,7 +524,22 @@ class Assistant:
         match = _ROOM.match(_plain(text))
         if match is None:
             return ""
-        found = self._tools[0].execute(search=match.group("room"))
+        return self._search_devices(match.group("room"))
+
+    def _read_first(self, text: str) -> str:
+        """Read what a small model answers without looking: a unit, or a camera."""
+        plain = _plain(text)
+        if match := re.search(r"\b(unite|unit|condo) ?(\d+)\b", plain):
+            found = self._search_devices(f"{match.group(1)} {match.group(2)}")
+            return "" if found == "[]" else found
+        if _LOOK.search(plain) and not _CAMERA_STATE.search(plain):
+            seen = next(t for t in self._tools if t.tool_id == "home_camera")
+            return seen.execute(camera=text, question=text).content
+        return ""
+
+    def _search_devices(self, search: str) -> str:
+        """Return the matching devices that say something about a room."""
+        found = self._tools[0].execute(search=search)
         devices = json.loads(found.content)["devices"] if found.success else []
         # "Router, mechanical room" is about the network, not about the room.
         useful = [

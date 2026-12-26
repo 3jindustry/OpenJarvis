@@ -31,7 +31,10 @@ _TEXT = {
         "ok": "Everything looks normal.",
         "problems": "{n} thing(s) to check:",
         "since": "since {when}",
-        "rooms": "Temperatures: {low} to {high} °C ({n} thermostats).",
+        "rooms": (
+            "Temperatures: {low} °C ({coldest}) to {high} °C ({warmest}), "
+            "{n} thermostats."
+        ),
         "internet_on": "Internet works.",
         "internet_off": "Internet does not answer.",
         "internet_part": "Internet answers only partly.",
@@ -49,7 +52,10 @@ _TEXT = {
         "ok": "Tout semble normal.",
         "problems": "{n} point(s) à vérifier :",
         "since": "depuis {when}",
-        "rooms": "Températures : de {low} à {high} °C ({n} thermostats).",
+        "rooms": (
+            "Températures : de {low} °C ({coldest}) à {high} °C ({warmest}), "
+            "{n} thermostats."
+        ),
         "internet_on": "Internet fonctionne.",
         "internet_off": "Internet ne répond pas.",
         "internet_part": "Internet répond seulement en partie.",
@@ -194,7 +200,7 @@ def render_report(
     else:
         lines.append(words["ok"])
     temperatures = [
-        t
+        (t, friendly_name(s))
         for s in states
         if str(s.get("entity_id", "")).startswith("climate.")
         and s.get("state") != "unavailable"
@@ -203,10 +209,13 @@ def render_report(
         is not None
     ]
     if temperatures:
+        (low, coldest), (high, warmest) = min(temperatures), max(temperatures)
         lines.append(
             words["rooms"].format(
-                low=f"{min(temperatures):g}",
-                high=f"{max(temperatures):g}",
+                low=f"{low:g}",
+                coldest=coldest,
+                high=f"{high:g}",
+                warmest=warmest,
                 n=len(temperatures),
             )
         )

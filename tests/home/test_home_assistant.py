@@ -116,7 +116,7 @@ def test_french_report():
     ]
     report = render_report(states, _config(language="fr"), NOW)
     assert "Garage : hors ligne" in report
-    assert "17.5 à 17.5 °C (1 thermostats)" in report
+    assert "de 17.5 °C (climate.a) à 17.5 °C" in report
 
 
 # -- Alerts ------------------------------------------------------------------
@@ -495,3 +495,17 @@ def test_cameras_are_described_by_the_given_model(monkeypatch):
     result = tool.execute(question="a car?")
     assert result.content == "Yard: jpg a car?\nPool: The camera gave no picture."
     assert tool.execute(camera="yard", question="?").content == "Yard: jpg ?"
+
+
+def test_a_unit_is_found_by_its_number_with_its_temperature():
+    from openjarvis.tools.home_assistant import _matches, _short
+
+    attributes = {
+        "friendly_name": "Unité 4 MTS300",
+        "current_temperature": 21.5,
+        "temperature": 20,
+    }
+    unit = _state("climate.x", "heat", **attributes)
+    other = _state("select.mode_4", "a", friendly_name="Unité 14 MTS300")
+    assert _matches(unit, ["unite", "4"]) and not _matches(other, ["unite", "4"])
+    assert _short(unit)["measured_temperature"] == 21.5

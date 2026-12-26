@@ -434,3 +434,25 @@ def test_all_is_well_is_never_said_without_reading_the_building(web):
     jarvis._tools, jarvis._agent = [Status()], Agent()
     assert ask("Est-ce que tout va bien au château ?") == "Vu."
     assert len(asked) == 1 and "1 panne" in asked[0] and jarvis._used_tools
+
+
+def test_a_camera_is_never_described_without_looking(web):
+    from openjarvis.core.types import ToolResult
+
+    jarvis, ask, *_ = web
+    asked = []
+
+    class Camera:
+        tool_id = "home_camera"
+
+        def execute(self, camera, question):
+            return ToolResult(tool_name="home_camera", content="Un tracteur.")
+
+    class Agent:
+        def run(self, question, context):
+            asked.append(question)
+            return type("R", (), {"content": "Vu.", "tool_results": []})()
+
+    jarvis._tools, jarvis._agent = [Camera()], Agent()
+    assert ask("Montre-moi la caméra de droite") == "Vu."
+    assert "Un tracteur." in asked[0]

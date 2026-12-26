@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from fnmatch import fnmatchcase
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
@@ -35,6 +36,33 @@ def _rank(state: Dict[str, Any]) -> float:
     if kind in {"humidity", "door", "motion", "occupancy"}:
         return len(_FIRST)
     return len(_FIRST) + 1
+
+
+def _matches(state: Dict[str, Any], words: List[str]) -> bool:
+    name = _plain(friendly_name(state))
+    everything = f"{_plain(state['entity_id'])} {name}"
+    return all(
+        # "4" is unit 4, not unit 14 nor the fourth entity of another unit.
+        re.search(rf"(?<!\d){word}(?!\d)", name)
+        if word.isdigit()
+        else word in everything
+        for word in words
+    )
+
+
+def _short(state: Dict[str, Any]) -> Dict[str, Any]:
+    """What a language model needs to know about one device."""
+    attributes = state.get("attributes") or {}
+    device = {
+        "entity_id": state["entity_id"],
+        "name": friendly_name(state),
+        "state": state.get("state"),
+        "unit": attributes.get("unit_of_measurement"),
+    }
+    if state["entity_id"].startswith("climate."):
+        device["measured_temperature"] = attributes.get("current_temperature")
+        device["asked_temperature"] = attributes.get("temperature")
+    return device
 
 
 # The only actions an agent may request. Locks, alarm panels, scripts and
@@ -94,18 +122,12 @@ class HomeStatusTool(BaseTool):
         if not search:
             content = render_report(states, _load_settings())
             return ToolResult(tool_name="home_status", content=content, success=True)
+        ignored = _load_settings().ignore
         found = [
-            {
-                "entity_id": s["entity_id"],
-                "name": friendly_name(s),
-                "state": s.get("state"),
-                "unit": (s.get("attributes") or {}).get("unit_of_measurement"),
-            }
+            _short(s)
             for s in sorted(states, key=_rank)
-            if all(
-                word in _plain(f"{s['entity_id']} {friendly_name(s)}")
-                for word in search
-            )
+            if _matches(s, search)
+            and not any(fnmatchcase(s["entity_id"], pattern) for pattern in ignored)
         ]
         content = json.dumps(
             {"total": len(found), "devices": found[:_MAX_RESULTS]}, ensure_ascii=False
@@ -187,7 +209,8 @@ class HomeCameraTool(BaseTool):
         )
 
     def execute(self, **params: Any) -> ToolResult:
-        search = str(params.get("camera") or "").strip().casefold()
+        search = set(re.findall(r"\w{4,}", _plain(str(params.get("camera") or ""))))
+        search -= {"camera", "cameras"}
         question = str(params.get("question") or "")
         ignored, seen = _load_settings().ignore, []
         try:
@@ -199,7 +222,12 @@ class HomeCameraTool(BaseTool):
                     and state.get("state") != "unavailable"
                     and not any(fnmatchcase(state["entity_id"], i) for i in ignored)
                 ]
-                named = [c for c in cameras if search in friendly_name(c).casefold()]
+                words = [
+                    set(re.findall(r"\w+", _plain(friendly_name(c)))) for c in cameras
+                ]
+                # A word that every camera has, such as the building's, picks none.
+                search -= set.intersection(*words) if words else set()
+                named = [c for c, name in zip(cameras, words) if search & name]
                 for camera in (named or cameras)[:_MAX_CAMERAS]:
                     try:
                         picture = client.camera_image(camera["entity_id"])
