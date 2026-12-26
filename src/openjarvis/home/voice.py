@@ -264,7 +264,7 @@ class Voice:
     def _confirm(self, question: str) -> bool:
         """Ask aloud; only a clear yes, or the button, allows the change."""
         self._bubble.ask(question)
-        self._mouth.say(question)
+        self._mouth.say(self._aloud(question))
         self._ear.flush()
         samples = self._ear.next_utterance(
             lambda: self._closing or self._bubble.answer is not None, _ANSWER_SECONDS

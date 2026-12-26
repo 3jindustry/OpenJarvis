@@ -12,8 +12,7 @@ from typing import Dict, List
 
 # Said with an English J in Québec, and with a sounded final "n".
 _ENGLISH_J = frozenset(
-    "jack jackson jason jayden jennifer jessica jimmy joey johnny jonathan "
-    "jordan justin".split()
+    "jack jackson jason jayden jennifer jessica jimmy joey johnny jordan justin".split()
 )
 _COMPLAINT = re.compile(
     r"\b(?:prononc\w*|pronounc\w*|dis\w* mal|say\w* .*wrong)\b.*\b(?:noms?|names?)\b"
@@ -43,7 +42,8 @@ def sounds(name: str) -> List[str]:
     if _plain(name) in _ENGLISH_J:
         found = [re.sub(r"^J", "Dj", sounded), sounded, re.sub(r"^J", "Dj", simple)]
     elif simple != name:
-        found = [sounded]
+        # "Jonathan" is French too, and is then said "Jonatan".
+        found = [simple, sounded, re.sub(r"^J", "Dj", sounded)]
     return list(dict.fromkeys([*found, simple, name]))
 
 

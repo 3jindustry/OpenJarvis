@@ -225,6 +225,7 @@ def test_every_way_was_tried(talk):
     jarvis = make()
     jarvis.ask("Moi c'est Marie")
     assert sounds("Marie") == ["Marie"]
+    assert sounds("Jonathan")[0] == "Jonatan"  # French, not "Djonatane"
     assert "désolée" in jarvis.ask("Mon nom est mal prononcé")
     assert not says_name_badly("Tu prononces bien le français")
     jarvis.ask("Moi c'est Edith")

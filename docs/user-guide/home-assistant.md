@@ -175,6 +175,21 @@ free limit is reached, with the town. Only the question is sent: no name, no mem
 building status. The pages are read by the local model without any tool, so a page cannot
 make Jarvis act. The weather comes from Home Assistant's own forecast.
 
+### Stays and past temperatures
+
+For a rented building, name the calendar with the rentals:
+
+```toml
+[tools.home_assistant]
+stays_calendar = "calendar.rentals"
+```
+
+Jarvis then answers "Is anyone booked this weekend?" with the dates. The names, phone
+numbers and notes of the calendar are never said, kept or given to the language model.
+
+"Was it cold in unit 3 last night?" is answered from the history of Home Assistant,
+without any setting.
+
 ### Memory
 
 Off by default. To remember people and conversations between restarts:

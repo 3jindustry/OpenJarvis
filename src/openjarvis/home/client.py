@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import urlsplit
 
@@ -110,6 +111,29 @@ class HomeAssistantClient:
             return float(result["latitude"]), float(result["longitude"])
         except (KeyError, TypeError, ValueError):
             raise HomeAssistantError("The building's position is not set.") from None
+
+    def history(
+        self, entity_ids: List[str], start: datetime, end: datetime
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Return the past states of each entity, oldest first."""
+        if not all(map(valid_entity_id, entity_ids)):
+            raise HomeAssistantError("Invalid entity id.")
+
+        def utc(moment: datetime) -> str:
+            return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        result = self._request(
+            "GET",
+            f"/api/history/period/{utc(start)}",
+            params={
+                "end_time": utc(end),
+                "filter_entity_id": ",".join(entity_ids),
+                "significant_changes_only": "0",
+            },
+        )
+        if not isinstance(result, list):
+            raise HomeAssistantError("Unexpected answer from Home Assistant.")
+        return {series[0]["entity_id"]: series for series in result if series}
 
     def camera_image(self, entity_id: str) -> bytes:
         """Return one current picture. It is held in memory, never saved."""
