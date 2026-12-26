@@ -85,4 +85,5 @@ def test_weather_from_home_assistant():
     said = weather.report(Client(), FRIDAY, "fr", "va t il neiger demain ?")
     assert said.startswith("Les prévisions n'annoncent pas de neige demain. Il fait")
     assert weather.report(Client(), FRIDAY, "fr", "neige mardi").startswith("Il fait")
+    assert weather.asked("il fait frette dehors")
     assert weather.asked("va t il neiger demain") and not weather.asked("ca va")

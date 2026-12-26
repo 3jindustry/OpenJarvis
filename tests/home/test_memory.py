@@ -1,5 +1,6 @@
 """Who is talking, what is remembered, and how it is erased."""
 
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -378,13 +379,15 @@ def test_a_follow_up_about_another_room_reads_that_room(web):
     from openjarvis.core.types import Message, Role, ToolResult
 
     jarvis, *_ = web
-    asked, searches = [], []
+    asked, searches, names = [], [], ["Sonde", "Unifi AP"]
 
     class Status:
         def execute(self, search=""):
             searches.append(search)
             return ToolResult(
-                tool_name="home_status", content='{"total": 1}', success=True
+                tool_name="home_status",
+                content=json.dumps({"devices": [{"name": name} for name in names]}),
+                success=True,
             )
 
     class Agent:
@@ -396,7 +399,16 @@ def test_a_follow_up_about_another_room_reads_that_room(web):
     before = [Message(role=Role.USER, content="Quelle température au garage ?")]
     answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
     assert answer == "18 degrés"
-    assert searches == ["salle mecanique"] and '{"total": 1}' in asked[0]
+    assert searches == ["salle mecanique"] and "Sonde" in asked[0]
+    assert "Unifi" not in asked[0]
+    names.remove("Sonde")
+    answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
+    assert "pas de mesure" in answer
+
+
+def test_the_model_knows_what_day_it_is(talk):
+    make, *_ = talk
+    assert make()._context("Allo").startswith("Nous sommes le ")
 
 
 def test_all_is_well_is_never_said_without_reading_the_building(web):

@@ -68,7 +68,9 @@ def asked(plain: str, now: datetime) -> bool:
     )
 
 
-def _say(moment: datetime, language: str) -> str:
+def say_date(moment: datetime, language: str) -> str:
+    """Return the day and hour in words."""
+    language = language if language in _DAYS else "en"
     day = _DAYS[language][moment.weekday()]
     month = _MONTHS[language][moment.month - 1]
     minutes = f"{moment.minute:02d}" if moment.minute else ""
@@ -109,7 +111,7 @@ def describe(stays: List[Period], now: datetime, language: str, plain: str) -> s
 
     def fill(key: str, stay: Period) -> str:
         return words[key].format(
-            start=_say(stay[0], language), end=_say(stay[1], language)
+            start=say_date(stay[0], language), end=say_date(stay[1], language)
         )
 
     period = coming(plain, now)
@@ -128,4 +130,4 @@ def describe(stays: List[Period], now: datetime, language: str, plain: str) -> s
     return " ".join(parts)
 
 
-__all__ = ["asked", "describe", "read"]
+__all__ = ["asked", "describe", "read", "say_date"]
