@@ -29,6 +29,7 @@ from openjarvis.home.listening import (
 logger = logging.getLogger("openjarvis.home.voice")
 
 _ANSWER_SECONDS = 7.0  # to start speaking after the chime
+_PAUSE_SECONDS = 1.5  # after the name alone, before asking "Yes?"
 _RETRY_SECONDS = 10.0
 _KEEP_READY_SECONDS = 240.0  # Ollama forgets a model after 5 minutes
 _MAX_TURNS = 12  # then "Jarvis" must be said again
@@ -40,6 +41,7 @@ _TEXT = {
         "understanding": "One moment…",
         "thinking": "I am thinking…",
         "nothing": "I heard nothing.",
+        "yes": "Yes?",
         "failed_to_answer": "I could not answer. Check that Ollama is running.",
         "failed_to_load": "My voice could not start.",
     },
@@ -49,6 +51,7 @@ _TEXT = {
         "understanding": "Un instant…",
         "thinking": "Je réfléchis…",
         "nothing": "Je n'ai rien entendu.",
+        "yes": "Oui ?",
         "failed_to_answer": "Je n'ai pas pu répondre. Vérifie qu'Ollama est ouvert.",
         "failed_to_load": "Ma voix n'a pas pu démarrer.",
     },
@@ -227,7 +230,8 @@ class Voice:
         if self._talk:
             self._talk = False
             self._ear.open()
-            self.converse("")
+            self._bubble.reset()
+            self.converse(self._listen())
             return
         self._ear.open()
         self._report("on")
@@ -241,19 +245,34 @@ class Voice:
         question = self._recognizer.question(samples)
         _log_time("Understanding", started)
         if self._always:
-            self.converse(question)
+            self.converse(question or self._after_name())
         else:
             self._bubble.hide(0)
         self._ear.flush()
 
+    def _after_name(self) -> str:
+        """Only the name was said: hear the rest, or answer "Yes?" and listen."""
+        # Nothing is thrown away here: many people go on after a short pause.
+        rest = self._hear(_PAUSE_SECONDS)
+        if rest or self._bubble.dismissed or self._closing:
+            return rest
+        self._mouth.say(self._words["yes"])
+        self._ear.flush()
+        return self._hear(_ANSWER_SECONDS)
+
     def _listen(self) -> str:
         self._mouth.chime()
         self._ear.flush()
+        return self._hear(_ANSWER_SECONDS)
+
+    def _hear(self, seconds: float) -> str:
+        """Return what is said, or an empty text when nobody speaks."""
         self._bubble.show("listening", self._words["listening"])
         samples = self._ear.next_utterance(
-            lambda: self._closing or self._bubble.dismissed, _ANSWER_SECONDS
+            lambda: self._closing or self._bubble.dismissed, seconds
         )
         if samples is None:
+            logger.info("Heard nothing in %.0f s.", seconds)
             return ""
         self._bubble.show("waiting", self._words["understanding"])
         started = time.monotonic()
@@ -278,8 +297,6 @@ class Voice:
 
     def converse(self, question: str) -> None:
         """Answer, and keep listening as long as Jarvis asks something back."""
-        self._bubble.reset()
-        question = question or self._listen()
         if not question and not self._bubble.dismissed and not self._closing:
             self._bubble.show("on", self._words["nothing"])
             self._bubble.hide(3)

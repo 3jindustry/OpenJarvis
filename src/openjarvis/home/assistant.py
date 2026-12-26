@@ -59,6 +59,7 @@ _NO_IDEA = re.compile(
 )
 # About the person: never sent out only because the model has no answer.
 _PERSONAL = re.compile(r"\b(?:je|j|mon|ma|mes|notre|nos|i|my|our)\b")
+_TO_JARVIS = re.compile(rf"{_PERSONAL.pattern}|\b(?:tu|toi|te|you)\b")
 _ROOM = re.compile(
     r"^(?:et|and) (?:(?:dans|pour|au|a|in|for) )?(?:(?:le|la|les|the) |l.)?"
     r"(?P<room>[a-z0-9' -]+?)[ ?.!]*$"
@@ -505,7 +506,7 @@ class Assistant:
     @staticmethod
     def _about_building(history: List[Message], text: str) -> bool:
         said = [text]
-        if len(text.split()) <= 6 and not _PERSONAL.search(_plain(text)):
+        if len(text.split()) <= 6 and not _TO_JARVIS.search(_plain(text)):
             # "Et dans l'autre ?" follows the last question.
             said += [m.content for m in history if m.role == Role.USER][-1:]
         return any(_BUILDING.search(_plain(words)) for words in said)

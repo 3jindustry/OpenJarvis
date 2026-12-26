@@ -212,6 +212,13 @@ def test_name_first_then_question():
     assert mouth.said == ["réponse à « ça va ? »"]
 
 
+def test_the_name_alone_is_answered_aloud():
+    voice, _, mouth, _ = _voice("Jarvis", None, "ça va ?")
+    voice.command("on")
+    voice._turn()
+    assert mouth.said == ["Oui ?", "réponse à « ça va ? »"]
+
+
 def test_other_talk_is_ignored():
     voice, _, mouth, bubble = _voice("Passe-moi le sel")
     voice.command("on")
