@@ -41,7 +41,9 @@ _WEB = re.compile(
     r"|epicerie|pharmacie|depanneur|quincaillerie|magasin|hotel\b|cinema|film|meteo"
     r"|va[- ]t[- ]il (?:pleuvoir|neiger)|nouvelles|actualite|hockey|canadiens?\b"
     r"|heures? d.ouverture|horaires?|pres d.ici|dans le coin|autour|numero de telephone"
-    r"|combien (?:coute|vaut)|prix d|search|look up|weather|news|near here|nearby"
+    r"|combien (?:coute|vaut)|prix d|premiere? ministre|president|maire(?:sse)?\b"
+    r"|depute|elections?\b|qui a (?:gagne|remporte)|prime minister|mayor|search"
+    r"|look up|weather|news|near here|nearby"
     r"|opening hours|how much (?:is|does))"
 )
 _FOLLOWS = re.compile(
@@ -52,6 +54,12 @@ _NO_IDEA = re.compile(
     r"pas (?:accès|d['’]accès|capable)|(?:ne peux|peux) pas (?:chercher|vérifier|aller)"
     r"|(?:ne )?sais pas\b|pas (?:cette|l['’])\s?info|don['’]t (?:know|have access)",
     re.IGNORECASE,
+)
+# About the person: never sent out only because the model has no answer.
+_PERSONAL = re.compile(r"\b(?:je|j|mon|ma|mes|notre|nos|i|my|our)\b")
+_ROOM = re.compile(
+    r"^(?:et|and) (?:(?:dans|pour|au|a|in|for) )?(?:(?:le|la|les|the) |l.)?"
+    r"(?P<room>[a-z0-9' -]+?)[ ?.!]*$"
 )
 _MAX_RESULT = 600  # characters of each web page
 _MAX_RESULTS = 3500
@@ -410,7 +418,7 @@ class Assistant:
         from openjarvis.agents._stubs import AgentContext
 
         self._set_up()
-        if weather.asked(_plain(text)) and (told := self._weather()):
+        if weather.asked(_plain(text)) and (told := self._weather(text)):
             return told
         web = self._engine is not None and self._config.tools.home_assistant.web_search
         if web and self._about_web(text):
@@ -418,7 +426,7 @@ class Assistant:
         self._searched = ""
         if self._engine is not None and not self._about_building(history, text):
             answer = self._chat(history, text)
-            if web and _NO_IDEA.search(answer) and _is_question(text):
+            if web and _NO_IDEA.search(answer) and self._may_look_up(text):
                 return self._search(history, text)
             if answer and not _CLAIM.search(answer):
                 return answer
@@ -437,6 +445,14 @@ class Assistant:
         if before and len(text.split()) <= 8 and _FOLLOWS.search(_plain(text)):
             # "Et dans l'autre salle ?" alone makes a small model read the summary.
             question = self._say["follows"].format(question=text, before=before[0])
+            devices = self._devices_in(text)
+            if devices:
+                self._used_tools = True
+                checked = _CHECKED.get(
+                    self._config.tools.home_assistant.language, _CHECKED["en"]
+                )
+                question = checked.format(question=question, report=devices)
+                return run(question).content.strip()
         result = run(question)
         self._used_tools = bool(result.tool_results)
         if result.tool_results or not _NEEDS_CHECK.search(result.content):
@@ -451,6 +467,26 @@ class Assistant:
         return run(
             question.format(question=text, report=status.content)
         ).content.strip()
+
+    def _may_look_up(self, text: str) -> bool:
+        """A question that says nothing about the people Jarvis knows."""
+        plain = _plain(text)
+        names = {word for n in self._memory.people() for word in _plain(n).split()}
+        return (
+            _is_question(text)
+            and not _PERSONAL.search(plain)
+            and not names & set(re.findall(r"[a-z]+", plain))
+        )
+
+    def _devices_in(self, text: str) -> str:
+        """Read the devices of the room named in "And in the garage?"."""
+        match = _ROOM.match(_plain(text))
+        if match is None:
+            return ""
+        found = self._tools[0].execute(search=match.group("room"))
+        if not found.success or found.content.startswith('{"total": 0'):
+            return ""
+        return found.content
 
     @staticmethod
     def _about_building(history: List[Message], text: str) -> bool:
@@ -472,13 +508,15 @@ class Assistant:
         from openjarvis.tools.web_search import WebSearchTool
 
         self._used_tools = True  # soon out of date, so the answer is not kept
-        place = self._config.tools.home_assistant.place
         if self._searched and _FOLLOWS.search(_plain(text)):
             text = f"{self._searched} {text}"
         self._searched = text[-200:]
         nearby = self._nearby(text)
         if nearby:
             return nearby
+        # Elsewhere the town would only bring local news.
+        local = places.is_local(_plain(text))
+        place = self._config.tools.home_assistant.place if local else ""
         today = self._clock().date().isoformat()
         result = WebSearchTool().execute(query=f"{text} {place}".strip())
         if not result.success or not result.content.strip():
@@ -488,11 +526,11 @@ class Assistant:
         note = self._say["searched"].format(day=today, results=found)
         return self._chat(history, text, note) or self._say["no_results"]
 
-    def _weather(self) -> str:
+    def _weather(self, text: str) -> str:
         language = self._config.tools.home_assistant.language
         try:
             with HomeAssistantClient.from_credentials() as client:
-                told = weather.report(client, self._clock(), language)
+                told = weather.report(client, self._clock(), language, _plain(text))
         except HomeAssistantError:
             return ""
         self._used_tools = bool(told)

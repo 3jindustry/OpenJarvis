@@ -32,6 +32,10 @@ _KINDS = [
 _NEAR = re.compile(
     r"\b(?:ouvert|autour|pres d.ici|proche|dans le coin|alentour|open|near)"
 )
+_LOCAL = re.compile(
+    r"\b(?:magasin|hotel\b|cinema|horaire|heures? d.ouverture|ferme|meteo|pleuvoir"
+    r"|neiger|weather|store|opening hours)"
+)
 _TIMES = re.compile(r"(\d\d?):(\d\d)-(\d\d?):(\d\d)")
 _RULE = re.compile(
     r"(?:(?P<days>(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:[-, ]+(?:Mo|Tu|We|Th|Fr|Sa|Su))*) )?"
@@ -43,27 +47,45 @@ _TEXT = {
         "open": "Open now near here, according to OpenStreetMap: {places}.",
         "until": "{name}, until {end}",
         "none": "According to OpenStreetMap, I see none open now near here.",
-        "unknown": "I do not know the hours of {places}: better call first.",
+        "unknown": (
+            "Near here there is {places}, but I do not know the hours: better call "
+            "first."
+        ),
         "always": "{name}, open 24 hours",
     },
     "fr": {
         "open": "Ouverts en ce moment autour d'ici, d'après OpenStreetMap : {places}.",
         "until": "{name}, jusqu'à {end}",
         "none": "D'après OpenStreetMap, je n'en vois aucun d'ouvert en ce moment.",
-        "unknown": "Je ne connais pas les heures de {places} : mieux vaut appeler.",
+        "unknown": (
+            "Autour d'ici, il y a {places}, mais je ne connais pas les heures : mieux "
+            "vaut appeler."
+        ),
         "always": "{name}, ouvert 24 heures",
     },
 }
 
 
 def wanted(plain: str) -> Optional[Tuple[str, str]]:
-    """Return the kind of place asked for, when it is one nearby or open now."""
+    """Return the kind of place asked for, when it is one nearby or open now.
+
+    The last one named wins: *plain* may start with the question before this one.
+    """
     if not _NEAR.search(plain):
         return None
+    last, kind = -1, None
     for pattern, key, values in _KINDS:
-        if re.search(pattern, plain):
-            return key, values
-    return None
+        for match in re.finditer(pattern, plain):
+            if match.start() > last:
+                last, kind = match.start(), (key, values)
+    return kind
+
+
+def is_local(plain: str) -> bool:
+    """True when the answer depends on where the building is."""
+    return bool(_NEAR.search(plain) or _LOCAL.search(plain)) or any(
+        re.search(pattern, plain) for pattern, _, _ in _KINDS
+    )
 
 
 def _days(text: Optional[str]) -> set[int]:
@@ -156,8 +178,12 @@ def describe(places: List[Dict[str, Any]], now: datetime, language: str) -> str:
     elif any_known:
         parts.append(words["none"])
     if unknown and len(is_open) < _SHOWN:
-        parts.append(words["unknown"].format(places=", ".join(unknown[:_SHOWN])))
+        parts.append(
+            words["unknown"].format(
+                places=", ".join(list(dict.fromkeys(unknown))[:_SHOWN])
+            )
+        )
     return " ".join(parts)
 
 
-__all__ = ["closing", "describe", "find", "wanted"]
+__all__ = ["closing", "describe", "find", "is_local", "wanted"]

@@ -40,7 +40,7 @@ def test_only_known_hours_are_called_open():
         {"tags": {"name": "Iris", "opening_hours": "Mo-Su 07:00-14:00"}},
     ]
     said = describe(places, FRIDAY, "fr")
-    assert "Rose, jusqu'à 21 h." in said and "heures de Lys" in said
+    assert "Rose, jusqu'à 21 h." in said and "il y a Lys, mais" in said
     assert "Iris" not in said
     assert describe([], FRIDAY, "fr") == ""
 
@@ -48,6 +48,8 @@ def test_only_known_hours_are_called_open():
 def test_what_kind_of_place():
     assert wanted("les restaurants ouverts autour")[0] == "amenity"
     assert wanted("une pharmacie proche")[1] == "pharmacy"
+    both = "les restaurants ouverts autour ? et une pharmacie ?"
+    assert wanted(both)[1] == "pharmacy"
     assert wanted("la porte est ouverte") is None
     assert wanted("j ai mange au restaurant hier") is None
 
@@ -80,4 +82,7 @@ def test_weather_from_home_assistant():
         "Aujourd'hui : ensoleillé, maximum 2, minimum moins 8. "
         "Demain : ensoleillé, maximum 2, minimum moins 8."
     )
+    said = weather.report(Client(), FRIDAY, "fr", "va t il neiger demain ?")
+    assert said.startswith("Les prévisions n'annoncent pas de neige demain. Il fait")
+    assert weather.report(Client(), FRIDAY, "fr", "neige mardi").startswith("Il fait")
     assert weather.asked("va t il neiger demain") and not weather.asked("ca va")

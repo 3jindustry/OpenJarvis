@@ -12,6 +12,19 @@ _ASKED = re.compile(
     r"\b(?:meteo|previsions?|quel temps|pleuvoir|pleut|pluie|neiger|neige|verglas"
     r"|weather|forecast|rain|snow)\b"
 )
+# What is asked for, and the forecasts that announce it.
+_KINDS = {
+    "snow": (r"\b(?:neig|snow)", {"snowy", "snowy-rainy"}),
+    "rain": (
+        r"\b(?:pleu|pluie|rain)",
+        {"rainy", "pouring", "snowy-rainy", "lightning-rainy"},
+    ),
+}
+# Only today and tomorrow are told.
+_OTHER_DAY = re.compile(
+    r"\b(?:(?:lun|mar|mercre|jeu|vendre|same)di|dimanche|semaine|apres[- ]demain"
+    r"|hier|\w+day\b(?<!today)|week|yesterday)"
+)
 _CONDITIONS = {
     "en": {
         "clear-night": "clear",
@@ -50,11 +63,23 @@ _CONDITIONS = {
 }
 _TEXT = {
     "en": {
+        "snow": ("Snow is forecast {day}.", "No snow is forecast {day}."),
+        "rain": ("Rain is forecast {day}.", "No rain is forecast {day}."),
+        "days": {"today": "today", "tomorrow": "tomorrow"},
         "now": "It is {t} degrees outside, {sky}.",
         "today": "Today: {sky}, high {high}, low {low}.",
         "tomorrow": "Tomorrow: {sky}, high {high}, low {low}.",
     },
     "fr": {
+        "snow": (
+            "Les prévisions annoncent de la neige {day}.",
+            "Les prévisions n'annoncent pas de neige {day}.",
+        ),
+        "rain": (
+            "Les prévisions annoncent de la pluie {day}.",
+            "Les prévisions n'annoncent pas de pluie {day}.",
+        ),
+        "days": {"today": "aujourd'hui", "tomorrow": "demain"},
         "now": "Il fait {t} degrés dehors, {sky}.",
         "today": "Aujourd'hui : {sky}, maximum {high}, minimum {low}.",
         "tomorrow": "Demain : {sky}, maximum {high}, minimum {low}.",
@@ -73,8 +98,13 @@ def _forecast(client: HomeAssistantClient, entity_id: str) -> List[Dict[str, Any
     return answer.get(entity_id, {}).get("forecast", [])
 
 
-def report(client: HomeAssistantClient, now: datetime, language: str) -> str:
-    """Return the current weather and two days of forecast, or an empty text."""
+def report(
+    client: HomeAssistantClient, now: datetime, language: str, plain: str = ""
+) -> str:
+    """Return the current weather and two days of forecast, or an empty text.
+
+    When *plain* asks about snow or rain, that is answered first.
+    """
     words = _TEXT.get(language, _TEXT["en"])
     skies = _CONDITIONS.get(language, _CONDITIONS["en"])
 
@@ -97,11 +127,19 @@ def report(client: HomeAssistantClient, now: datetime, language: str) -> str:
             now.date(): "today",
             (now + timedelta(days=1)).date(): "tomorrow",
         }
+        asked_day = (
+            "tomorrow" if re.search(r"\b(?:demain|tomorrow)\b", plain) else "today"
+        )
         for day in days:
             at = datetime.fromisoformat(day["datetime"])
             if at.tzinfo is not None:
                 at = at.astimezone()
             key = wanted.pop(at.date(), None)
+            if key == asked_day and not _OTHER_DAY.search(plain):
+                for kind, (pattern, announced) in _KINDS.items():
+                    if re.search(pattern, plain):
+                        said = words[kind][day.get("condition") not in announced]
+                        parts.insert(0, said.format(day=words["days"][key]))
             if key is None or day.get("templow") is None:
                 continue
             parts.append(

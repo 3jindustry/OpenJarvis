@@ -15,6 +15,7 @@ from openjarvis.home.client import (
     valid_entity_id,
 )
 from openjarvis.home.code import WINDOW_SECONDS, ChangeCode, approve, required
+from openjarvis.home.memory import _plain
 from openjarvis.home.report import friendly_name, render_network, render_report
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
@@ -84,7 +85,7 @@ class HomeStatusTool(BaseTool):
         )
 
     def execute(self, **params: Any) -> ToolResult:
-        search = str(params.get("search") or "").strip().casefold()
+        search = _plain(str(params.get("search") or "")).split()
         try:
             with HomeAssistantClient.from_credentials() as client:
                 states = client.states()
@@ -101,7 +102,10 @@ class HomeStatusTool(BaseTool):
                 "unit": (s.get("attributes") or {}).get("unit_of_measurement"),
             }
             for s in sorted(states, key=_rank)
-            if search in f"{s['entity_id']} {friendly_name(s)}".casefold()
+            if all(
+                word in _plain(f"{s['entity_id']} {friendly_name(s)}")
+                for word in search
+            )
         ]
         content = json.dumps(
             {"total": len(found), "devices": found[:_MAX_RESULTS]}, ensure_ascii=False

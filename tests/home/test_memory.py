@@ -354,3 +354,45 @@ def test_places_nearby_are_said_without_a_model(web, monkeypatch):
     monkeypatch.setattr(module.places, "find", lambda kind, here: [place])
     assert "Rose, ouvert 24 heures" in ask("Quels restaurants sont ouverts autour ?")
     assert queries == [] and prompts == []
+
+
+def test_a_question_about_people_is_never_looked_up(web):
+    jarvis, ask, queries, _, said = web
+    jarvis.ask("Moi c'est Daniel")
+    said["answer"] = "Je ne sais pas."
+    ask("J'ai combien de chiens ?")
+    ask("Quel âge a Daniel ?")
+    assert queries == []
+
+
+def test_the_town_is_only_sent_for_local_questions(web):
+    _, ask, queries, *_ = web
+    ask("Qui est le premier ministre du Québec ?")
+    assert queries == ["Qui est le premier ministre du Québec ?"]
+    ask("La quincaillerie ferme à quelle heure ?")
+    assert queries[-1].endswith("Laval, Québec")
+
+
+def test_a_follow_up_about_another_room_reads_that_room(web):
+    from openjarvis.core.types import Message, Role, ToolResult
+
+    jarvis, *_ = web
+    asked, searches = [], []
+
+    class Status:
+        def execute(self, search=""):
+            searches.append(search)
+            return ToolResult(
+                tool_name="home_status", content='{"total": 1}', success=True
+            )
+
+    class Agent:
+        def run(self, question, context):
+            asked.append(question)
+            return type("R", (), {"content": "18 degrés", "tool_results": []})()
+
+    jarvis._tools, jarvis._agent = [Status()], Agent()
+    before = [Message(role=Role.USER, content="Quelle température au garage ?")]
+    answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
+    assert answer == "18 degrés"
+    assert searches == ["salle mecanique"] and '{"total": 1}' in asked[0]
