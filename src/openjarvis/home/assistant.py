@@ -218,8 +218,8 @@ _SAY = {
             "{results}\n\nRéponds seulement à partir de ces résultats, en une à trois "
             "phrases faciles à écouter, et nomme la source. Ne lis jamais d'adresse "
             "web. Si les pages se contredisent, suis la date la plus "
-            "récente. Si les résultats ne le disent pas, avoue-le. Dis qu'un commerce est "
-            "ouvert seulement si ses heures sont données."
+            "récente. Si les résultats ne le disent pas, avoue-le. Dis qu'un commerce "
+            "est ouvert seulement si ses heures sont données."
         ),
         "no_results": "J'ai cherché, mais la recherche sur Internet n'a pas répondu.",
         "say_name": "Oh, pardon ! Est-ce que c'est mieux comme ça : {name} ?",
