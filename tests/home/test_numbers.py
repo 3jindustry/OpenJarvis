@@ -14,6 +14,7 @@ from openjarvis.home.numbers import in_french
         ("19.0 degrés", "19 degrés"),
         ("0,05 kWh", "0 virgule zéro 5 kilowattheures"),
         ("à 16 h 30", "à 16 heures 30"),
+        ("à 22 h 01 ou 3 h 21", "à 22 heures une ou 3 heures vingt et une"),
         ("à 4 h 05", "à 4 heures 5"),
         ("à 21h, puis 0 h 10", "à vingt et une heures, puis minuit 10"),
         ("à 12:00 et 1:15", "à midi et une heure 15"),

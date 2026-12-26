@@ -77,6 +77,13 @@ _BUILDING = re.compile(
     r"|light|heat|door|yard|outside|network|device|status|building|turn o|everything"
     r"|someone|cold|warm|problem)"
 )
+# How the whole building is doing: always read first, never answered from memory.
+_OVERALL = re.compile(
+    r"\btout (?:est|va|marche|fonctionne|roule)|\bprobleme|\banormal|\bpannes?\b"
+    r"|\bstatut|\b(?:compte rendu|rapport)\b"
+    r"|\bca (?:va|marche|roule) (?:bien )?(?:au|a la|a l)\b"
+    r"|\beverything|\bproblem|\bstatus"
+)
 # A state that only the tools can tell.
 _CLAIM = re.compile(
     r"\d\s*(?:°|degr)|\b(?:est|sont|reste|is|are)\b[^.?!]{0,20}\b(?:allumée?s?"
@@ -459,11 +466,12 @@ class Assistant:
                 )
                 question = checked.format(question=question, report=devices)
                 return run(question).content.strip()
-        result = run(question)
-        self._used_tools = bool(result.tool_results)
-        if result.tool_results or not _NEEDS_CHECK.search(result.content):
-            return result.content.strip()
-        # It spoke about the building without reading it: give it the facts.
+        if not _OVERALL.search(_plain(text)):
+            result = run(question)
+            self._used_tools = bool(result.tool_results)
+            if result.tool_results or not _NEEDS_CHECK.search(result.content):
+                return result.content.strip()
+        # It spoke about the building without reading it, or would: give the facts.
         self._used_tools = True
         language = self._config.tools.home_assistant.language
         status = self._tools[0].execute()

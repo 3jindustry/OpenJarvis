@@ -41,6 +41,9 @@ def _hour(match: re.Match[str]) -> str:
         said = "vingt et une heures"
     else:
         said = f"{hour} heures"
+    if minutes in (1, 21, 31, 41, 51):  # "minute" is feminine
+        tens = {0: "", 2: "vingt et ", 3: "trente et ", 4: "quarante et "}
+        return f"{said} {tens.get(minutes // 10, 'cinquante et ')}une"
     return f"{said} {minutes}" if minutes else said
 
 

@@ -397,3 +397,23 @@ def test_a_follow_up_about_another_room_reads_that_room(web):
     answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
     assert answer == "18 degrés"
     assert searches == ["salle mecanique"] and '{"total": 1}' in asked[0]
+
+
+def test_all_is_well_is_never_said_without_reading_the_building(web):
+    from openjarvis.core.types import ToolResult
+
+    jarvis, ask, *_ = web
+    asked = []
+
+    class Status:
+        def execute(self):
+            return ToolResult(tool_name="home_status", content="1 panne", success=True)
+
+    class Agent:
+        def run(self, question, context):
+            asked.append(question)
+            return type("R", (), {"content": "Vu.", "tool_results": []})()
+
+    jarvis._tools, jarvis._agent = [Status()], Agent()
+    assert ask("Est-ce que tout va bien au château ?") == "Vu."
+    assert len(asked) == 1 and "1 panne" in asked[0] and jarvis._used_tools
