@@ -160,10 +160,13 @@ class Voice:
     def _interrupted(self) -> bool:
         return self._talk or self._closing or not self._always
 
-    def prepare(self) -> None:
-        """Load the language model, which is slow, before it is needed."""
+    def prepare(self) -> bool:
+        """Load the language model, which is slow, before it is needed.
+
+        Returns False when it could not be loaded.
+        """
         if not self._busy.acquire(blocking=False):
-            return
+            return True  # in use, so it is loaded or loading
         try:
             if self._assistant is None:
                 self._assistant = self._make_assistant(self._confirm)
@@ -171,19 +174,21 @@ class Voice:
             self._assistant.prepare()
             if time.monotonic() - started > 1:
                 _log_time("Loading the language model", started)
+            return True
         except Exception as exc:
             # Ollama may still be starting. The first question tries again.
             logger.info("Not ready to answer yet: %s", type(exc).__name__)
+            return False
         finally:
             self._busy.release()
 
     def keep_ready(self) -> None:
         """Keep the language model loaded, except during a full-screen game."""
         while not self._closing:
-            if self._always and not in_full_screen():
-                self.prepare()
+            ready = not self._always or in_full_screen() or self.prepare()
+            wait = _KEEP_READY_SECONDS if ready else _RETRY_SECONDS
             with self._change:
-                self._change.wait_for(lambda: self._closing, _KEEP_READY_SECONDS)
+                self._change.wait_for(lambda: self._closing, wait)
 
     def _called(self) -> None:
         """Show at once that the name was heard, and load the model meanwhile."""

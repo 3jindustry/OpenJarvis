@@ -311,3 +311,15 @@ def test_no_reply_ends_the_conversation():
     voice.command("on")
     voice._turn()
     assert mouth.said == ["À qui je parle ?"] and bubble.shown[-1] == "hidden"
+
+
+def test_a_model_that_is_still_starting_is_tried_again():
+    voice, *_ = _voice()
+
+    def starting():
+        raise RuntimeError
+
+    voice._assistant = SimpleNamespace(prepare=starting)
+    assert voice.prepare() is False
+    voice._assistant.prepare = lambda: None
+    assert voice.prepare() is True
