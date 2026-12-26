@@ -22,12 +22,12 @@ _CHANGES = [
     (r"(ma|ta|sa) petite (?:amie|copine)", r"\1 blonde"),
     (r"rien à foutre", "rien à faire"),
     (r"il n['’]y a (pas|rien|aucun|personne)", r"y a \1"),
-    (r"(?<!s['’])il y (a|avait|aura)", r"y \1"),
+    (r"(?<!s['’])il y (a|avait|aura)(?! plus)", r"y \1"),
     (r"ce n['’]est (pas|rien)", r"c'est \1"),
     (r"je ne suis pas", "je suis pas"),
     (r"je ne sais pas", "je sais pas"),
     (r"tu n['’](es|as) (pas|rien)", r"t'\1 \2"),
-    (r"tu (es|as)", r"t'\1"),
+    (r"tu (es|as)(?! plus)", r"t'\1"),
 ]
 _RULES = [
     (re.compile(rf"\b{pattern}\b", re.IGNORECASE), said) for pattern, said in _CHANGES
@@ -52,7 +52,7 @@ _FEMININE = {
 }
 _BEFORE = "un|le|ce|du|au|mon|ton|son|bon|beau|long|petit|gros|premier|dernier|prochain"
 _WEEKEND = re.compile(
-    rf"\b(?P<before>(?:(?:{_BEFORE}) )*)week-?end(?P<many>s)?\b"
+    rf"\b(?P<before>(?:(?:{_BEFORE}) )*)week-?end\b"
     r"(?P<after> (?:prochain|dernier|passé)\b)?",
     re.IGNORECASE,
 )
@@ -60,8 +60,6 @@ _WEEKEND = re.compile(
 
 def _weekend(match: re.Match[str]) -> str:
     """A "week-end" is masculine and a "fin de semaine" is feminine."""
-    if match.group("many"):
-        return f"{match.group('before')}fins de semaine{match.group('after') or ''}"
     before = [_FEMININE[word.lower()] for word in match.group("before").split()]
     after = [_FEMININE[word.lower()] for word in (match.group("after") or "").split()]
     new = " ".join([*before, "fin de semaine", *after])
