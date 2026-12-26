@@ -375,18 +375,23 @@ def test_the_town_is_only_sent_for_local_questions(web):
     assert queries[-1].endswith("Laval, Québec")
 
 
+def _device(entity_id, name, unit):
+    return {"entity_id": entity_id, "name": name, "unit": unit}
+
+
 def test_a_follow_up_about_another_room_reads_that_room(web):
     from openjarvis.core.types import Message, Role, ToolResult
 
     jarvis, *_ = web
-    asked, searches, names = [], [], ["Sonde", "Unifi AP"]
+    asked, searches, names = [], [], [("sensor.a", "Sonde", "°C")]
+    names += [("sensor.b", "Unifi AP", "%"), ("device_tracker.c", "Caméra", None)]
 
     class Status:
         def execute(self, search=""):
             searches.append(search)
             return ToolResult(
                 tool_name="home_status",
-                content=json.dumps({"devices": [{"name": name} for name in names]}),
+                content=json.dumps({"devices": [_device(*name) for name in names]}),
                 success=True,
             )
 
@@ -401,7 +406,7 @@ def test_a_follow_up_about_another_room_reads_that_room(web):
     assert answer == "18 degrés"
     assert searches == ["salle mecanique"] and "Sonde" in asked[0]
     assert "Unifi" not in asked[0]
-    names.remove("Sonde")
+    names.pop(0)
     answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
     assert "pas de mesure" in answer
 

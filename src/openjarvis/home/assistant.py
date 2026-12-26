@@ -61,6 +61,8 @@ _NO_IDEA = re.compile(
 )
 # About the person: never sent out only because the model has no answer.
 _PERSONAL = re.compile(r"\b(?:je|j|mon|ma|mes|notre|nos|i|my|our)\b")
+# Besides measurements: the rest, such as a tracker or an update, says nothing.
+_IN_A_ROOM = {"climate", "light", "switch", "fan", "lock", "cover", "binary_sensor"}
 _NETWORK = re.compile(r"\b(?:unifi|ubiquiti|routeur|router|wi-?fi|access point)\b")
 _TO_JARVIS = re.compile(rf"{_PERSONAL.pattern}|\b(?:tu|toi|te|you)\b")
 _ROOM = re.compile(
@@ -510,7 +512,12 @@ class Assistant:
         found = self._tools[0].execute(search=match.group("room"))
         devices = json.loads(found.content)["devices"] if found.success else []
         # "Router, mechanical room" is about the network, not about the room.
-        useful = [d for d in devices if not _NETWORK.search(_plain(d["name"]))]
+        useful = [
+            d
+            for d in devices
+            if (d["unit"] or d["entity_id"].partition(".")[0] in _IN_A_ROOM)
+            and not _NETWORK.search(_plain(d["name"]))
+        ]
         return "[]" if devices and not useful else useful and json.dumps(useful) or ""
 
     @staticmethod
