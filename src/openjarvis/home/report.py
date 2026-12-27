@@ -241,7 +241,8 @@ def advise(problems: Iterable[Problem], language: str) -> List[str]:
             kind = "many_offline"
         if kind not in kinds:
             kinds.append(kind)
-    return [say[kind] for kind in kinds]
+    # Dictionary order: what is dangerous to people comes first.
+    return [advice for kind, advice in say.items() if kind in kinds]
 
 
 def render_report(

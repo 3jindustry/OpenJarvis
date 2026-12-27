@@ -90,6 +90,9 @@ def test_a_sensor_is_named_without_what_it_measures():
 def test_outside_and_other_days_are_for_the_weather():
     assert not asked("il fait combien dehors ?")
     assert weather.asked("il fait combien dehors ?")
+    assert weather.asked("dehors, il fait combien ?")
+    assert not weather.asked("il y a combien d'autos dehors ?")
+    assert not weather.asked("combien de personnes sont dehors ?")
     assert not asked("il fait noir dans le garage ?")
     assert not asked("la temperature de cuisson du poulet ?")
     assert not asked("il va faire froid demain ?")
@@ -121,4 +124,6 @@ def test_each_problem_comes_with_one_advice():
     assert advise(offline[:2], "fr") == [
         "Vérifie qu'il a du courant, puis redémarre-le."
     ]
+    water = Problem("binary_sensor.w", "danger", "x", device_class="moisture")
+    assert "911" in advise([water, smoke], "fr")[0]
     assert advise([], "fr") == []
