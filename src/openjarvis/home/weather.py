@@ -11,8 +11,8 @@ from openjarvis.home.client import HomeAssistantClient, HomeAssistantError
 _ASKED = re.compile(
     r"\b(?:meteo|previsions?|quel temps|pleuvoir|pleut|pluie|neiger|neige|verglas"
     r"|weather|forecast|rain|snow)\b"
-    r"|\b(?:froid|frette|chaud|temperature|degres?|cold|warm)\b.*\b(?:dehors|outside)\b"
-    r"|\b(?:dehors|outside)\b.*\b(?:froid|frette|chaud|temperature|degres?|cold|warm)\b"
+    r"|\b(?:froid|frette|chaud|temperature|degres?|combien|cold|warm)\b.*\b(?:dehors|outside)\b"
+    r"|\b(?:dehors|outside)\b.*\b(?:froid|frette|chaud|temperature|degres?|combien|cold|warm)\b"
 )
 # What is asked for, and the forecasts that announce it.
 _KINDS = {

@@ -22,6 +22,7 @@ _ASKED = re.compile(
 # Outside is for the weather, and another moment for the history or the forecast.
 _ELSEWHERE = re.compile(
     r"\b(?:dehors|outside|demain|tomorrow|hier|yesterday|semaine|week|prochaine?"
+    r"|noir|clair|sombre|dark|cuisson|cuire|four|recette|cook(?:ing)?|oven"
     r"|monde|pays|ville|planete|terre|world|country|city)\b"
 )
 _UNIT = re.compile(r"\b(?:unites?|units?|condos?) ?(\d+)\b")
@@ -115,7 +116,8 @@ def _say_number(value: float, language: str) -> str:
 
 def _name(state: Dict[str, Any], language: str) -> str:
     unit = "unité" if language == "fr" else "unit"
-    return re.sub(r"\bu(\d+)\b", rf"{unit} \1", _spoken(state))
+    name = re.sub(r"\bu(\d+)\b", rf"{unit} \1", _spoken(state))
+    return re.sub(r"\s+(?:temp[ée]rature|air)$", "", name, flags=re.IGNORECASE)
 
 
 def _is_unit(words: set[str], number: str = r"\d+") -> bool:
@@ -161,8 +163,8 @@ def temperature(
         # Several can be equally warm: naming only one would be wrong.
         names = [_name(s, language) for s in climates if _measured(s) == value][:_MOST]
         return say[most].format(name=", ".join(names), t=_say_number(value, language))
-    unit = _UNIT.search(plain)
-    number = unit.group(1) if unit else None
+    # "Is unit 3 warmer than unit 2?" names two.
+    numbers = list(dict.fromkeys(_UNIT.findall(plain)))
     sensors = [
         s
         for s in _kept(states, "sensor", ignore)
@@ -170,11 +172,15 @@ def temperature(
         and _measured(s) is not None
         and not _names(s) & _NOT_AIR
     ]
-    found = _about(climates, plain, number) or _about(sensors, plain, number)
+    found = [
+        state
+        for number in numbers or [None]
+        for state in _about(climates, plain, number) or _about(sensors, plain, number)
+    ]
     if not found:
         place = _IN.search(plain)
         named = place and _words(place.group("place")) - _NO_ROOM
-        return say["none"] if number or named else ""
+        return say["none"] if numbers or named else ""
     lines = []
     for state in found[:_MOST]:
         target = _number((state.get("attributes") or {}).get("temperature"))

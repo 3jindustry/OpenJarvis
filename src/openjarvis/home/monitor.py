@@ -16,7 +16,7 @@ from openjarvis.home.client import (
     HomeAssistantClient,
     HomeAssistantError,
 )
-from openjarvis.home.report import find_problems, render_report
+from openjarvis.home.report import advise, find_problems, render_report
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +162,9 @@ class HomeMonitor:
         fresh = [p for p in problems if p.key not in self._known]
         if fresh:
             title = "urgent" if any(p.urgent for p in fresh) else "problem"
-            lines = "\n".join(f"- {p.message}" for p in fresh)
+            lines = "\n".join(
+                [f"- {p.message}" for p in fresh] + advise(fresh, self._config.language)
+            )
             if self._notify(self._words[title], lines):
                 self._known.update({p.key: p.message for p in fresh})
                 self._save()

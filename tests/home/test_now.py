@@ -2,6 +2,7 @@
 
 import pytest
 
+from openjarvis.home import weather
 from openjarvis.home.now import asked, cameras, temperature
 
 
@@ -75,8 +76,22 @@ def test_no_room_no_answer(question):
     assert temperature(STATES, [], "fr", question) == ""
 
 
+def test_two_units_are_both_told():
+    question = "est-ce que l'unite 4 est plus chaude que l'unite 14 ?"
+    told = temperature(STATES, ["climate.g_*"], "fr", question)
+    assert "21,5" in told and "Unité 14 : 20 degrés" in told
+
+
+def test_a_sensor_is_named_without_what_it_measures():
+    told = temperature(STATES, [], "fr", "il fait combien dans l'escalier ?")
+    assert told == "Sonde escalier : 20,4 degrés en ce moment."
+
+
 def test_outside_and_other_days_are_for_the_weather():
     assert not asked("il fait combien dehors ?")
+    assert weather.asked("il fait combien dehors ?")
+    assert not asked("il fait noir dans le garage ?")
+    assert not asked("la temperature de cuisson du poulet ?")
     assert not asked("il va faire froid demain ?")
 
 
@@ -94,3 +109,16 @@ def test_the_state_of_the_cameras():
     told = cameras(states, [], "fr")
     assert told.startswith("2 caméras sur 3") and "old" in told
     assert cameras([], [], "fr") == ""
+
+
+def test_each_problem_comes_with_one_advice():
+    from openjarvis.home.report import Problem, advise
+
+    offline = [Problem(f"camera.{n}", "offline", "x") for n in "abc"]
+    smoke = Problem("binary_sensor.s", "danger", "x", device_class="smoke")
+    told = advise([smoke, *offline], "fr")
+    assert len(told) == 2 and "911" in told[0] and "disjoncteur" in told[1]
+    assert advise(offline[:2], "fr") == [
+        "Vérifie qu'il a du courant, puis redémarre-le."
+    ]
+    assert advise([], "fr") == []

@@ -67,6 +67,47 @@ _TEXT = {
     },
 }
 
+# What to do first, by kind of problem. Written by hand: a model must not
+# improvise when there is smoke or water.
+_ADVICE = {
+    "en": {
+        "fire": "Go and see now. If there is smoke or a gas smell, leave and call 911.",
+        "moisture": "Look for a leak now, and close the water if you find one.",
+        "danger": "Go and see now what set it off.",
+        "cold": (
+            "Check that the thermostat is heating and that no window or door is open, "
+            "before a pipe freezes."
+        ),
+        "offline": "Check that it has power, then restart it.",
+        "many_offline": (
+            "Several devices are offline: first check the breaker and the network."
+        ),
+        "battery": "Replace the battery soon.",
+    },
+    "fr": {
+        "fire": (
+            "Va voir tout de suite. S'il y a de la fumée ou une odeur de gaz, sors et "
+            "appelle le 911."
+        ),
+        "moisture": (
+            "Va voir tout de suite s'il y a une fuite, et ferme l'eau si tu en "
+            "trouves une."
+        ),
+        "danger": "Va voir tout de suite ce qui l'a déclenchée.",
+        "cold": (
+            "Vérifie que le thermostat chauffe et qu'aucune fenêtre ou porte n'est "
+            "ouverte, avant qu'un tuyau gèle."
+        ),
+        "offline": "Vérifie qu'il a du courant, puis redémarre-le.",
+        "many_offline": (
+            "Plusieurs appareils sont hors ligne : vérifie d'abord le disjoncteur et "
+            "le réseau."
+        ),
+        "battery": "Change la pile bientôt.",
+    },
+}
+_MANY = 3
+
 
 def text(language: str) -> Dict[str, str]:
     return _TEXT.get(language, _TEXT["en"])
@@ -80,6 +121,7 @@ class Problem:
     kind: str  # danger | cold | offline | battery
     message: str
     since: Optional[datetime] = None
+    device_class: str = ""
 
     @property
     def key(self) -> str:
@@ -164,7 +206,9 @@ def find_problems(
         elif domain == "binary_sensor" and device_class in _DANGER:
             if value == "on":
                 message = words["danger"].format(name=name)
-                problems.append(Problem(entity_id, "danger", message, since))
+                problems.append(
+                    Problem(entity_id, "danger", message, since, str(device_class))
+                )
         elif domain == "climate":
             current = _number(attributes.get("current_temperature"))
             if current is not None and current < config.min_temperature:
@@ -182,6 +226,24 @@ def find_problems(
     return problems
 
 
+def advise(problems: Iterable[Problem], language: str) -> List[str]:
+    """Return what to do about these problems, each advice once."""
+    say, kinds = _ADVICE.get(language, _ADVICE["en"]), []
+    problems = list(problems)
+    offline = sum(p.kind == "offline" for p in problems)
+    for problem in problems:
+        kind = problem.kind
+        if problem.device_class in {"smoke", "gas", "carbon_monoxide"}:
+            kind = "fire"
+        elif problem.device_class == "moisture":
+            kind = "moisture"
+        elif kind == "offline" and offline >= _MANY:
+            kind = "many_offline"
+        if kind not in kinds:
+            kinds.append(kind)
+    return [say[kind] for kind in kinds]
+
+
 def render_report(
     states: List[Dict[str, Any]], config: Any, now: Optional[datetime] = None
 ) -> str:
@@ -197,6 +259,7 @@ def render_report(
                 when = problem.since.astimezone().strftime("%Y-%m-%d %H:%M")
                 line += f" ({words['since'].format(when=when)})"
             lines.append(line)
+        lines += advise(problems, config.language)
     else:
         lines.append(words["ok"])
     temperatures = [
@@ -267,6 +330,7 @@ def render_network(states: List[Dict[str, Any]], config: Any) -> str:
 
 __all__ = [
     "Problem",
+    "advise",
     "find_problems",
     "friendly_name",
     "render_network",
