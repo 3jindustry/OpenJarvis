@@ -17,6 +17,7 @@ from openjarvis.core.config import load_config
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role
 from openjarvis.home import history as past_states
+from openjarvis.home import now as right_now
 from openjarvis.home import places, stays, weather
 from openjarvis.home.changes import change_question
 from openjarvis.home.client import HomeAssistantClient, HomeAssistantError
@@ -196,6 +197,7 @@ _SAY = {
         "say_name": "Oh, sorry! Is this better: {name}?",
         "said_well": "Great, I will remember it.",
         "cannot_say": "I cannot get it right yet, sorry.",
+        "see": "describe what is visible",
         "no_eyes": "The picture could not be described.",
         "look": (
             "This is one picture from a security camera. In one short sentence, say "
@@ -251,6 +253,7 @@ _SAY = {
         "say_name": "Oh, pardon ! Est-ce que c'est mieux comme ça : {name} ?",
         "said_well": "Parfait, je m'en souviens.",
         "cannot_say": "Je n'y arrive pas encore, désolée.",
+        "see": "décris ce qu'on voit",
         "no_eyes": "L'image n'a pas pu être décrite.",
         "look": (
             "Voici une image d'une caméra de sécurité. En une phrase courte, dis "
@@ -448,7 +451,8 @@ class Assistant:
         from openjarvis.agents._stubs import AgentContext
 
         self._set_up()
-        if told := self._from_home_assistant(text):
+        before = [m.content for m in history if m.role == Role.USER][-1:]
+        if told := self._from_home_assistant(text, *before):
             return told
         if weather.asked(_plain(text)) and (told := self._weather(text)):
             return told
@@ -479,7 +483,6 @@ class Assistant:
             )
             return run(checked.format(question=text, report=facts)).content.strip()
         question = text
-        before = [m.content for m in history if m.role == Role.USER][-1:]
         if before and len(text.split()) <= 8 and _FOLLOWS.search(_plain(text)):
             # "Et dans l'autre salle ?" alone makes a small model read the summary.
             question = self._say["follows"].format(question=text, before=before[0])
@@ -534,7 +537,8 @@ class Assistant:
             return "" if found == "[]" else found
         if _LOOK.search(plain) and not _CAMERA_STATE.search(plain):
             seen = next(t for t in self._tools if t.tool_id == "home_camera")
-            return seen.execute(camera=text, question=text).content
+            # "Show me the camera" makes the picture model look for a camera.
+            return seen.execute(camera=text, question=self._say["see"]).content
         return ""
 
     def _search_devices(self, search: str) -> str:
@@ -589,13 +593,20 @@ class Assistant:
         note = self._say["searched"].format(day=today, results=found)
         return self._chat(history, text, note) or self._say["no_results"]
 
-    def _from_home_assistant(self, text: str) -> str:
+    def _from_home_assistant(self, text: str, before: str = "") -> str:
         """Answer by fixed rules what a small model would mix up: dates and history."""
         settings = self._config.tools.home_assistant
         plain, now = _plain(text), self._clock().astimezone()
         about_past = past_states.asked(plain, now)
         about_stays = bool(settings.stays_calendar) and stays.asked(plain, now)
-        if not about_past and not about_stays:
+        about_cameras = _LOOK.search(plain) and _CAMERA_STATE.search(plain)
+        about_now = not about_past and not about_stays
+        if about_now and (_ORDER.search(plain) or weather.asked(plain)):
+            return ""
+        follows = len(text.split()) <= 8 and _FOLLOWS.search(plain)
+        if follows and right_now.asked(_plain(before)) and not _OVERALL.search(plain):
+            plain = f"temperature {plain}"  # "Et dans le garage ?"
+        if about_now and not about_cameras and not right_now.asked(plain):
             return ""
         self._used_tools = True
         language = settings.language
@@ -605,6 +616,17 @@ class Assistant:
                     return past_states.report(
                         client, settings.ignore, now, language, plain
                     )
+                if about_now:
+                    states = client.states()
+                    told = (
+                        right_now.cameras(states, settings.ignore, language)
+                        if about_cameras
+                        else right_now.temperature(
+                            states, settings.ignore, language, plain
+                        )
+                    )
+                    self._used_tools = bool(told)
+                    return told
                 found = stays.read(client, settings.stays_calendar, now)
         except HomeAssistantError:
             return _NOT_CHECKED.get(language, _NOT_CHECKED["en"])

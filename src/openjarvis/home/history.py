@@ -40,7 +40,7 @@ def asked(plain: str, now: datetime) -> bool:
 
 def _spoken(state: Dict[str, Any]) -> str:
     """The name without the model number of the thermostat."""
-    name = _MODEL.sub("", friendly_name(state)).replace("_", " ")
+    name = _MODEL.sub("", friendly_name(state).replace("_", " "))
     return " ".join(name.removeprefix("cv ").split()) or friendly_name(state)
 
 

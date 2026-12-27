@@ -401,7 +401,7 @@ def test_a_follow_up_about_another_room_reads_that_room(web):
             return type("R", (), {"content": "18 degrés", "tool_results": []})()
 
     jarvis._tools, jarvis._agent = [Status()], Agent()
-    before = [Message(role=Role.USER, content="Quelle température au garage ?")]
+    before = [Message(role=Role.USER, content="La lumière du garage est allumée ?")]
     answer = Assistant._ask_local(jarvis, before, "Et dans la salle mécanique ?")
     assert answer == "18 degrés"
     assert searches == ["salle mecanique"] and "Sonde" in asked[0]
@@ -456,3 +456,45 @@ def test_a_camera_is_never_described_without_looking(web):
     jarvis._tools, jarvis._agent = [Camera()], Agent()
     assert ask("Montre-moi la caméra de droite") == "Vu."
     assert "Un tracteur." in asked[0]
+
+
+def test_temperatures_and_camera_states_need_no_model(web, monkeypatch):
+    import openjarvis.home.assistant as module
+    from openjarvis.core.types import Message, Role
+
+    jarvis, *_ = web
+    states = [
+        {
+            "entity_id": f"climate.{room}",
+            "state": "heat",
+            "attributes": {"friendly_name": room, "current_temperature": degrees},
+        }
+        for room, degrees in (("Garage", 17.6), ("Cinéma", 23.7))
+    ]
+    states.append({"entity_id": "camera.a", "state": "idle", "attributes": {}})
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def states(self):
+            return states
+
+    monkeypatch.setattr(
+        module.HomeAssistantClient, "from_credentials", lambda *_: Client()
+    )
+    before = []
+
+    def ask(text):
+        return Assistant._ask_local(jarvis, before, text)
+
+    assert "17,6" in ask("Il fait combien dans le garage ?")
+    assert "23,7" in ask("Quelle température au cinéma ?")
+    assert "répondent" in ask("Est-ce que les caméras marchent ?")
+    before.append(Message(role=Role.USER, content="Il fait combien au cinéma ?"))
+    assert "17,6" in ask("Et dans le garage ?")
+    assert not jarvis._from_home_assistant("Mets 20 degrés dans le garage")
+    assert not jarvis._from_home_assistant("Est-ce que tu as chaud ?")
